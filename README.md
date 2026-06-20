@@ -15,6 +15,12 @@ tuned around throttle, regen, speed, and load without dealing with .wav files.
   firing speed, gears, and shift speeds.
 - Platform-key signing helper for MG4 installation.
 
+## Current Status
+
+Turbo mode is currently very rough and is the main sound item being worked on.
+The engine synthesis and control flow are usable for testing, but the turbo
+boost sound does not yet sound realistic.
+
 ## Build
 
 ```powershell
