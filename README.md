@@ -2,7 +2,7 @@
 
 MG4Zorst is a clean-room MG4 sound synthesizer app. The first build uses a
 procedural `AudioTrack` engine instead of bundled WAV loops, so the sound can be
-tuned around throttle, regen, speed, and load without fighting bad samples.
+tuned around throttle, regen, speed, and load without dealing with .wav files.
 
 ## Current Slice
 
@@ -28,6 +28,5 @@ Signed APK output:
 app\build\outputs\apk\release\MG4Zorst-0.1.12-platform-signed.apk
 ```
 
-The platform signing keys are intentionally not committed. Place the local
-`platform.pk8` and `platform.x509.pem` files in `tools\` before running the
-signing helper.
+The included platform signing keys are generic Android platform keys used for
+MG4 installation testing.

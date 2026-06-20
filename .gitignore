@@ -4,5 +4,3 @@ app/build/
 local.properties
 *.apk
 *.idsig
-tools/*.pk8
-tools/*.x509.pem
