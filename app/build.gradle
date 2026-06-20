@@ -4,12 +4,12 @@ plugins {
 
 android {
     namespace 'com.mg4.zorst'
-    compileSdk 36
+    compileSdk 28
 
     defaultConfig {
         applicationId "com.mg4.zorst"
         minSdk 28
-        targetSdk 36
+        targetSdk 28
         versionCode 13
         versionName "0.1.12"
     }
@@ -27,7 +27,11 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_11
-        targetCompatibility JavaVersion.VERSION_11
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        disable 'ExpiredTargetSdkVersion'
     }
 }

@@ -40,7 +40,6 @@
 
         <service
             android:name=".service.ZorstService"
-            android:exported="false"
-            android:foregroundServiceType="mediaPlayback" />
+            android:exported="false" />
     </application>
 </manifest>
