@@ -1,0 +1,63 @@
+name: Release APK assets
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Build release APK
+        run: .\gradlew.bat assembleRelease
+
+      - name: Sign release APK
+        shell: pwsh
+        run: .\tools\sign_release.ps1
+
+      - name: Generate checksum
+        shell: pwsh
+        run: |
+          $apk = "app\build\outputs\apk\release\MG4Zorst-0.1.12-platform-signed.apk"
+          $sha = "$((Get-FileHash $apk -Algorithm SHA256).Hash.ToLower())  $(Split-Path $apk -Leaf)"
+          Set-Content -Path "$apk.sha256" -Value $sha -NoNewline
+
+      - name: Publish GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $apk = "app\build\outputs\apk\release\MG4Zorst-0.1.12-platform-signed.apk"
+          $sha = "$apk.sha256"
+          $notes = @"
+          MG4Zorst $tag
+
+          Initial public test release.
+
+          Notes:
+          - Turbo mode is currently very rough and is the main sound item being worked on.
+          - Alarm is the preferred audio route from in-car testing.
+          - Includes procedural engine synthesis with configurable engine layout, pitch, and firing speed.
+          "@
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $apk $sha --clobber
+          } else {
+            gh release create $tag $apk $sha --title "MG4Zorst $tag" --notes $notes --prerelease
+          }
