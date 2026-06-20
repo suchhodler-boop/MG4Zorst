@@ -17,39 +17,13 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-28" "build-tools;35.0.1"
-
-      - name: Build release APK
-        run: .\gradlew.bat assembleRelease
-
-      - name: Sign release APK
-        shell: pwsh
-        run: .\tools\sign_release.ps1
-
-      - name: Generate checksum
-        shell: pwsh
-        run: |
-          $apk = "app\build\outputs\apk\release\MG4Zorst-0.1.12-platform-signed.apk"
-          $sha = "$((Get-FileHash $apk -Algorithm SHA256).Hash.ToLower())  $(Split-Path $apk -Leaf)"
-          Set-Content -Path "$apk.sha256" -Value $sha -NoNewline
-
       - name: Publish GitHub release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ github.ref_name }}"
-          $apk = "app\build\outputs\apk\release\MG4Zorst-0.1.12-platform-signed.apk"
+          $apk = "dist\MG4Zorst-0.1.12-platform-signed.apk"
           $sha = "$apk.sha256"
           $notes = @"
           MG4Zorst $tag
