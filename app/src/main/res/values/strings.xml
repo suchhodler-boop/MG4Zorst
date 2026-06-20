@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">MG4Zorst</string>
+    <string name="notification_channel_audio">MG4Zorst audio</string>
+    <string name="notification_title">MG4Zorst</string>
+    <string name="notification_text">Synth exhaust running on notification audio</string>
+</resources>
