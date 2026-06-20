@@ -1,6 +1,5 @@
 plugins {
     id 'com.android.application'
-    id 'maven-publish'
 }
 
 android {
@@ -34,39 +33,5 @@ android {
 
     lint {
         disable 'ExpiredTargetSdkVersion'
-    }
-}
-
-publishing {
-    publications {
-        releaseApk(MavenPublication) {
-            groupId = 'com.mg4.zorst'
-            artifactId = 'mg4zorst-apk'
-            version = android.defaultConfig.versionName
-
-            artifact("$rootDir/dist/MG4Zorst-${android.defaultConfig.versionName}-platform-signed.apk") {
-                extension = 'apk'
-            }
-            artifact("$rootDir/dist/MG4Zorst-${android.defaultConfig.versionName}-platform-signed.apk.sha256") {
-                classifier = 'sha256'
-                extension = 'sha256'
-            }
-
-            pom {
-                name = 'MG4Zorst'
-                description = 'Platform-signed MG4Zorst Android Automotive APK package.'
-                url = 'https://github.com/suchhodler-boop/MG4Zorst'
-            }
-        }
-    }
-    repositories {
-        maven {
-            name = 'GitHubPackages'
-            url = uri('https://maven.pkg.github.com/suchhodler-boop/MG4Zorst')
-            credentials {
-                username = project.findProperty('gpr.user') ?: System.getenv('GITHUB_ACTOR')
-                password = project.findProperty('gpr.key') ?: System.getenv('GITHUB_TOKEN')
-            }
-        }
     }
 }
