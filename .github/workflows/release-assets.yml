@@ -37,7 +37,8 @@ jobs:
           "@
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
+            gh release edit $tag --prerelease=false --latest
             gh release upload $tag $apk $sha --clobber
           } else {
-            gh release create $tag $apk $sha --title "MG4Zorst $tag" --notes $notes --prerelease
+            gh release create $tag $apk $sha --title "MG4Zorst $tag" --notes $notes --latest
           }
