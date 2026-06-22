@@ -1,13 +1,20 @@
 package com.mg4.zorst.ui;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -16,18 +23,34 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.CompoundButton;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import com.mg4.zorst.service.ZorstService;
 import com.mg4.zorst.telemetry.EngineConfig;
 import com.mg4.zorst.telemetry.SignalState;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.Locale;
 
 public final class MainActivity extends Activity {
+    private static final int REQUEST_WRITE_STORAGE_FOR_UPDATE = 41;
+    private static final String CURRENT_VERSION = "0.1.16";
+    private static final String PUBLISHED_VERSION = "Published version: " + CURRENT_VERSION;
+    private static final String RELEASES_LATEST_URL = "https://api.github.com/repos/suchhodler-boop/MG4Zorst/releases/latest";
     private static final int BG = Color.rgb(10, 12, 15);
     private static final int PANEL = Color.rgb(22, 25, 31);
     private static final int PANEL_2 = Color.rgb(30, 34, 42);
@@ -42,6 +65,8 @@ public final class MainActivity extends Activity {
     private SeekBar mMaster;
     private boolean mRunning;
     private boolean mManualMode;
+    private UpdateInfo mPendingUpdate;
+    private boolean mUpdatePromptShowing;
 
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private final Runnable mStatusTick = new Runnable() {
@@ -56,7 +81,8 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         EngineConfig.load(this);
-        setContentView(buildLayout());
+        setContentView(buildShell());
+        mHandler.postDelayed(() -> checkForUpdates(false), 900);
     }
 
     @Override
@@ -71,6 +97,30 @@ public final class MainActivity extends Activity {
     protected void onPause() {
         mHandler.removeCallbacks(mStatusTick);
         super.onPause();
+    }
+
+    private FrameLayout buildShell() {
+        FrameLayout shell = new FrameLayout(this);
+        shell.addView(buildLayout(), new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        Button update = actionButton("Check for Update");
+        update.setOnClickListener(v -> checkForUpdates(true));
+        FrameLayout.LayoutParams updateParams = new FrameLayout.LayoutParams(250, 64, Gravity.BOTTOM | Gravity.LEFT);
+        updateParams.setMargins(32, 0, 0, 26);
+        shell.addView(update, updateParams);
+
+        TextView version = label(PUBLISHED_VERSION, 16, TEXT);
+        version.setGravity(Gravity.RIGHT);
+        version.setShadowLayer(8f, 0f, 0f, 0xaa000000);
+        FrameLayout.LayoutParams versionParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.RIGHT);
+        versionParams.setMargins(0, 0, 32, 30);
+        shell.addView(version, versionParams);
+        return shell;
     }
 
     private LinearLayout buildLayout() {
@@ -338,6 +388,24 @@ public final class MainActivity extends Activity {
         center.addView(lumpyCam, matchWrap());
         center.addView(lumpyIdle, matchWrap());
         center.addView(turbo, matchWrap());
+        center.addView(label("Turbo Type", 15, TEXT), matchWrap());
+        int[] turboTypes = {
+                EngineConfig.TURBO_HAIR_DRYER,
+                EngineConfig.TURBO_REALISTIC,
+                EngineConfig.TURBO_FUTURISTIC
+        };
+        String[] turboLabels = {"Hair Dryer", "Realistic", "Futuristic"};
+        for (int i = 0; i < turboTypes.length; i++) {
+            final int type = turboTypes[i];
+            Button b = optionButton(turboLabels[i], snapshot.turboType == type);
+            b.setOnClickListener(v -> {
+                EngineConfig.setTurboType(type);
+                EngineConfig.save(this);
+                dialog.dismiss();
+                showConfigDialog();
+            });
+            center.addView(b, matchButtonParams());
+        }
         center.addView(stepperRow("Pitch", snapshot.pitchAdjust,
                 value -> {
                     EngineConfig.setPitchAdjust(value);
@@ -694,6 +762,339 @@ public final class MainActivity extends Activity {
 
     private LinearLayout.LayoutParams matchWrap() {
         return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    private void checkForUpdates(final boolean manual) {
+        if (manual) {
+            Toast.makeText(this, "Checking for updates", Toast.LENGTH_SHORT).show();
+        }
+        new Thread(() -> {
+            try {
+                UpdateInfo info = fetchLatestRelease();
+                if (info == null || info.version == null || info.apkUrl == null) {
+                    if (manual) showToast("No downloadable update found");
+                    return;
+                }
+                if (compareVersions(info.version, CURRENT_VERSION) <= 0) {
+                    if (manual) showToast("Already on latest version");
+                    return;
+                }
+                showUpdateDialog(info);
+            } catch (Throwable throwable) {
+                if (manual) showToast("Update check failed");
+            }
+        }).start();
+    }
+
+    private UpdateInfo fetchLatestRelease() throws Exception {
+        HttpURLConnection connection = null;
+        try {
+            URL url = new URL(RELEASES_LATEST_URL);
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setConnectTimeout(12000);
+            connection.setReadTimeout(12000);
+            connection.setRequestProperty("Accept", "application/vnd.github+json");
+            connection.setRequestProperty("User-Agent", "MG4Zorst");
+            String json = readAll(connection.getInputStream());
+            JSONObject root = new JSONObject(json);
+            String version = normalizeVersion(root.optString("tag_name", ""));
+            String releaseNotes = root.optString("body", "");
+            JSONArray assets = root.optJSONArray("assets");
+            String apkUrl = null;
+            String apkName = null;
+            if (assets != null) {
+                for (int i = 0; i < assets.length(); i++) {
+                    JSONObject asset = assets.optJSONObject(i);
+                    if (asset == null) continue;
+                    String name = asset.optString("name", "");
+                    if (name.endsWith(".apk")) {
+                        apkName = name;
+                        apkUrl = asset.optString("browser_download_url", null);
+                        break;
+                    }
+                }
+            }
+            if (version.length() == 0 || apkUrl == null) return null;
+            return new UpdateInfo(version, apkName, apkUrl, releaseNotes);
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
+    }
+
+    private String readAll(InputStream stream) throws Exception {
+        BufferedReader reader = new BufferedReader(new InputStreamReader(stream, "UTF-8"));
+        StringBuilder builder = new StringBuilder();
+        String line;
+        try {
+            while ((line = reader.readLine()) != null) {
+                builder.append(line);
+            }
+        } finally {
+            reader.close();
+        }
+        return builder.toString();
+    }
+
+    private void showUpdateDialog(final UpdateInfo info) {
+        mHandler.post(() -> {
+            if (mUpdatePromptShowing || isFinishing()) {
+                return;
+            }
+            mUpdatePromptShowing = true;
+            final Dialog dialog = new Dialog(MainActivity.this);
+            LinearLayout panel = dialogPanel("UPDATE AVAILABLE", "MG4Zorst " + info.version + " is ready");
+
+            TextView notesTitle = label("Release notes", 16, TEXT);
+            panel.addView(notesTitle, matchWrap());
+
+            TextView notes = label(cleanReleaseNotes(info.releaseNotes), 14, TEXT);
+            notes.setLineSpacing(3f, 1.05f);
+            notes.setPadding(16, 12, 16, 12);
+            notes.setBackground(round(Color.rgb(12, 14, 18), 10, Color.rgb(54, 62, 72)));
+            ScrollView scroll = new ScrollView(MainActivity.this);
+            scroll.addView(notes);
+            LinearLayout.LayoutParams scrollParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    230);
+            scrollParams.setMargins(0, 8, 0, 18);
+            panel.addView(scroll, scrollParams);
+
+            LinearLayout buttons = new LinearLayout(MainActivity.this);
+            buttons.setOrientation(LinearLayout.HORIZONTAL);
+            buttons.setGravity(Gravity.CENTER);
+            Button cancel = actionButton("Not Now");
+            cancel.setOnClickListener(v -> dialog.dismiss());
+            Button download = actionButton("Download");
+            download.setOnClickListener(v -> {
+                dialog.dismiss();
+                downloadUpdate(info);
+            });
+            buttons.addView(cancel, equalButtonParams());
+            buttons.addView(download, equalButtonParams());
+            panel.addView(buttons, matchWrap());
+
+            dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+                @Override
+                public void onDismiss(DialogInterface dialogInterface) {
+                    mUpdatePromptShowing = false;
+                }
+            });
+            showDialog(dialog, panel, 760);
+        });
+    }
+
+    private String cleanReleaseNotes(String notes) {
+        if (notes == null || notes.trim().length() == 0) {
+            return "No release notes supplied.";
+        }
+        return notes
+                .replace("\r\n", "\n")
+                .replace("###", "")
+                .replace("##", "")
+                .replace("#", "")
+                .trim();
+    }
+
+    private void downloadUpdate(UpdateInfo info) {
+        mPendingUpdate = info;
+        if (needsStoragePermission()) {
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_WRITE_STORAGE_FOR_UPDATE);
+            return;
+        }
+        startUpdateDownload(info);
+    }
+
+    private boolean needsStoragePermission() {
+        return Build.VERSION.SDK_INT >= 23
+                && Build.VERSION.SDK_INT <= 28
+                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void startUpdateDownload(UpdateInfo info) {
+        try {
+            String fileName = info.apkName != null ? info.apkName : "MG4Zorst-" + info.version + "-platform-signed.apk";
+            Toast.makeText(this, "Downloading update to Downloads", Toast.LENGTH_LONG).show();
+            downloadApkManually(info.apkUrl, fileName);
+        } catch (Throwable throwable) {
+            showDownloadFallback(info);
+        }
+    }
+
+    private void downloadApkManually(final String apkUrl, final String fileName) {
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            InputStream input = null;
+            FileOutputStream output = null;
+            try {
+                File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                if (!downloads.exists() && !downloads.mkdirs()) {
+                    throw new IllegalStateException("Downloads folder unavailable");
+                }
+                File target = new File(downloads, fileName);
+                connection = openDownloadConnection(apkUrl, 0);
+                input = connection.getInputStream();
+                output = new FileOutputStream(target);
+                byte[] buffer = new byte[8192];
+                int read;
+                while ((read = input.read(buffer)) != -1) {
+                    output.write(buffer, 0, read);
+                }
+                output.flush();
+                showToast("Downloaded to Downloads");
+                mHandler.post(this::openDownloads);
+            } catch (Throwable throwable) {
+                mHandler.post(() -> {
+                    if (mPendingUpdate != null) {
+                        showDownloadFallback(mPendingUpdate);
+                    } else {
+                        Toast.makeText(MainActivity.this, "Download failed", Toast.LENGTH_LONG).show();
+                    }
+                });
+            } finally {
+                try {
+                    if (output != null) output.close();
+                } catch (Throwable ignored) {
+                }
+                try {
+                    if (input != null) input.close();
+                } catch (Throwable ignored) {
+                }
+                if (connection != null) {
+                    connection.disconnect();
+                }
+            }
+        }).start();
+    }
+
+    private HttpURLConnection openDownloadConnection(String url, int redirects) throws Exception {
+        if (redirects > 5) {
+            throw new IllegalStateException("Too many redirects");
+        }
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        connection.setInstanceFollowRedirects(false);
+        connection.setConnectTimeout(15000);
+        connection.setReadTimeout(30000);
+        connection.setRequestProperty("User-Agent", "MG4Zorst");
+        int code = connection.getResponseCode();
+        if (code == HttpURLConnection.HTTP_MOVED_PERM
+                || code == HttpURLConnection.HTTP_MOVED_TEMP
+                || code == HttpURLConnection.HTTP_SEE_OTHER
+                || code == 307
+                || code == 308) {
+            String location = connection.getHeaderField("Location");
+            connection.disconnect();
+            if (location == null || location.length() == 0) {
+                throw new IllegalStateException("Redirect missing location");
+            }
+            return openDownloadConnection(location, redirects + 1);
+        }
+        if (code < 200 || code >= 300) {
+            throw new IllegalStateException("HTTP " + code);
+        }
+        return connection;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_WRITE_STORAGE_FOR_UPDATE) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED && mPendingUpdate != null) {
+                startUpdateDownload(mPendingUpdate);
+            } else if (mPendingUpdate != null) {
+                showDownloadFallback(mPendingUpdate);
+            }
+        }
+    }
+
+    private void showDownloadFallback(final UpdateInfo info) {
+        final Dialog dialog = new Dialog(this);
+        LinearLayout panel = dialogPanel("DOWNLOAD FAILED", "The direct APK download was refused");
+        TextView message = label("You can open the GitHub download link instead.", 15, TEXT);
+        message.setGravity(Gravity.CENTER);
+        panel.addView(message, matchWrap());
+
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setGravity(Gravity.CENTER);
+        Button cancel = actionButton("Cancel");
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        Button open = actionButton("Open Link");
+        open.setOnClickListener(v -> {
+            dialog.dismiss();
+            openUpdateLink(info);
+        });
+        buttons.addView(cancel, equalButtonParams());
+        buttons.addView(open, equalButtonParams());
+        panel.addView(buttons, matchWrap());
+        showDialog(dialog, panel, 680);
+    }
+
+    private void openUpdateLink(UpdateInfo info) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(info.apkUrl));
+            startActivity(intent);
+        } catch (Throwable throwable) {
+            Toast.makeText(this, "No app can open update link", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void openDownloads() {
+        try {
+            startActivity(new Intent("android.intent.action.VIEW_DOWNLOADS"));
+        } catch (Throwable first) {
+            try {
+                startActivity(new Intent(Settings.ACTION_SETTINGS));
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private void showToast(final String message) {
+        mHandler.post(() -> Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show());
+    }
+
+    private String normalizeVersion(String value) {
+        if (value == null) return "";
+        value = value.trim();
+        if (value.startsWith("v") || value.startsWith("V")) {
+            return value.substring(1);
+        }
+        return value;
+    }
+
+    private int compareVersions(String left, String right) {
+        String[] leftParts = normalizeVersion(left).split("\\.");
+        String[] rightParts = normalizeVersion(right).split("\\.");
+        int count = Math.max(leftParts.length, rightParts.length);
+        for (int i = 0; i < count; i++) {
+            int l = i < leftParts.length ? parsePart(leftParts[i]) : 0;
+            int r = i < rightParts.length ? parsePart(rightParts[i]) : 0;
+            if (l != r) return l < r ? -1 : 1;
+        }
+        return 0;
+    }
+
+    private int parsePart(String value) {
+        try {
+            return Integer.parseInt(value.replaceAll("[^0-9].*$", ""));
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    private static final class UpdateInfo {
+        final String version;
+        final String apkName;
+        final String apkUrl;
+        final String releaseNotes;
+
+        UpdateInfo(String version, String apkName, String apkUrl, String releaseNotes) {
+            this.version = version;
+            this.apkName = apkName;
+            this.apkUrl = apkUrl;
+            this.releaseNotes = releaseNotes;
+        }
     }
 
     private interface IntValueListener {

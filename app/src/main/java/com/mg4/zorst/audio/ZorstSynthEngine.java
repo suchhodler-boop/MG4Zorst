@@ -85,7 +85,7 @@ public final class ZorstSynthEngine {
         float rpmSmooth = targetRpm > mRpm ? (0.00055f + throttle * 0.00075f) : 0.00030f;
         updateTurbo(config, throttle, regen, mRpm);
 
-        float masterGain = master * 1.62f;
+        float masterGain = master * 2.55f;
         for (int i = 0; i < frames; i++) {
             mRpm += (targetRpm - mRpm) * rpmSmooth;
 
@@ -119,11 +119,11 @@ public final class ZorstSynthEngine {
             float layoutSub = layoutSubScale(config.engineLayout);
             float layoutRumble = layoutRumbleScale(config.engineLayout);
             float layoutNoise = layoutNoiseScale(config.engineLayout);
-            float idleClean = clamp((audioRpm - 980f) / 900f, 0f, 1f);
-            float sub = (float) Math.sin(mSubPhase * TWO_PI) * layoutSub * (0.27f + load * 0.22f + overrun * 0.06f);
+            float idleClean = clamp((audioRpm - 820f) / 900f, 0.25f, 1f);
+            float sub = (float) Math.sin(mSubPhase * TWO_PI) * layoutSub * (0.34f + load * 0.13f + overrun * 0.06f);
             float slowLump = ((float) Math.sin(mRumblePhase * TWO_PI)
                     + 0.45f * (float) Math.sin((mRumblePhase * 2.07f + 0.13f) * TWO_PI))
-                    * layoutRumble * (0.08f + load * 0.09f + overrun * 0.06f + lumpy * 0.04f);
+                    * layoutRumble * (0.14f + load * 0.04f + overrun * 0.06f + lumpy * 0.04f);
 
             float rawNoise = (mRandom.nextFloat() * 2f) - 1f;
             mNoiseLow += (rawNoise - mNoiseLow) * 0.028f;
@@ -131,7 +131,7 @@ public final class ZorstSynthEngine {
             mNoiseState += (highNoise - mNoiseState) * (0.055f + character * 0.045f);
             float cylinderSmooth = clamp(3.6f / config.cylinders, 0.22f, 1.10f);
             float combustion = mNoiseState * pulse
-                    * (0.014f + idleClean * 0.018f + load * 0.042f + overrun * 0.016f)
+                    * (0.026f + idleClean * 0.012f + load * 0.025f + overrun * 0.016f)
                     * cylinderSmooth * layoutNoise;
 
             float resonanceInput = pulse * 0.64f + combustion * 0.18f;
@@ -144,17 +144,17 @@ public final class ZorstSynthEngine {
                     * cylinderSmooth;
             float turbo = renderTurbo(config, load);
 
-            float bodyTarget = mExhaustResonance * (0.58f + load * 0.36f)
-                    + mCabinBoom * 1.04f
-                    + mRumbleState * 0.84f
+            float bodyTarget = mExhaustResonance * (0.82f + load * 0.14f)
+                    + mCabinBoom * 1.12f
+                    + mRumbleState * 0.96f
                     + combustion
                     + rasp;
             mBodyState += (bodyTarget - mBodyState) * 0.085f;
 
-            float sample = saturate((mBodyState + turbo) * masterGain * (signal.ready ? 1f : 0f)) * 1.18f;
-            mLimiter = Math.max(Math.abs(sample), mLimiter * 0.997f);
-            if (mLimiter > 0.96f) {
-                sample *= 0.96f / mLimiter;
+            float sample = saturate((mBodyState + turbo) * masterGain * (signal.ready ? 1f : 0f)) * 1.32f;
+            mLimiter = Math.max(Math.abs(sample), mLimiter * 0.999f);
+            if (mLimiter > 0.985f) {
+                sample *= 0.985f / mLimiter;
             }
 
             short pcm = (short) (sample * 32767f);
@@ -211,29 +211,82 @@ public final class ZorstSynthEngine {
 
     private float renderTurbo(EngineConfig.Snapshot config, float load) {
         if (!config.turbo) return 0f;
-        float out = 0f;
-        if (mBoost > 0.01f) {
-            float rawAir = (mRandom.nextFloat() * 2f) - 1f;
-            float spool = clamp(mTurboSpool, 0f, 1f);
-            float boost = clamp(mBoost, 0f, 1f);
-            mTurboAir += (rawAir - mTurboAir) * (0.020f + spool * 0.050f);
-            mTurboWind += (mTurboAir - mTurboWind) * (0.004f + spool * 0.010f);
-            float highAir = mTurboAir - mTurboWind;
-            mTurboBand += (highAir - mTurboBand) * (0.018f + spool * 0.035f);
-            float compressorAir = highAir * 0.62f + mTurboBand * 0.95f;
-            mTurboPressure += (boost - mTurboPressure) * 0.006f;
-
-            mTurboPhase += (1.1f + spool * 2.6f) / mSampleRate;
-            mTurboPhase -= (int) mTurboPhase;
-            mTurboWhistlePhase += (360f + spool * 1720f + load * 260f) / mSampleRate;
-            mTurboWhistlePhase -= (int) mTurboWhistlePhase;
-            float swell = 0.72f + spool * 0.28f + (float) Math.sin(mTurboPhase * TWO_PI) * 0.035f;
-            float whistle = (float) Math.sin(mTurboWhistlePhase * TWO_PI)
-                    + (float) Math.sin(mTurboWhistlePhase * TWO_PI * 1.97f) * 0.10f;
-            float pressure = (float) Math.sqrt(mTurboPressure) * (0.22f + load * 0.38f);
-            out = (compressorAir * 1.45f + whistle * (0.11f + spool * 0.11f)) * pressure * swell;
+        if (mBoost <= 0.01f) return 0f;
+        switch (config.turboType) {
+            case EngineConfig.TURBO_REALISTIC:
+                return renderRealisticTurbo(load);
+            case EngineConfig.TURBO_FUTURISTIC:
+                return renderFuturisticTurbo(load);
+            case EngineConfig.TURBO_HAIR_DRYER:
+            default:
+                return renderHairDryerTurbo(load);
         }
-        return out;
+    }
+
+    private float renderHairDryerTurbo(float load) {
+        float rawAir = (mRandom.nextFloat() * 2f) - 1f;
+        float spool = clamp(mTurboSpool, 0f, 1f);
+        float boost = clamp(mBoost, 0f, 1f);
+        mTurboAir += (rawAir - mTurboAir) * (0.020f + spool * 0.050f);
+        mTurboWind += (mTurboAir - mTurboWind) * (0.004f + spool * 0.010f);
+        float highAir = mTurboAir - mTurboWind;
+        mTurboBand += (highAir - mTurboBand) * (0.018f + spool * 0.035f);
+        float compressorAir = highAir * 0.62f + mTurboBand * 0.95f;
+        mTurboPressure += (boost - mTurboPressure) * 0.006f;
+
+        mTurboPhase += (1.1f + spool * 2.6f) / mSampleRate;
+        mTurboPhase -= (int) mTurboPhase;
+        mTurboWhistlePhase += (360f + spool * 1720f + load * 260f) / mSampleRate;
+        mTurboWhistlePhase -= (int) mTurboWhistlePhase;
+        float swell = 0.72f + spool * 0.28f + (float) Math.sin(mTurboPhase * TWO_PI) * 0.035f;
+        float whistle = (float) Math.sin(mTurboWhistlePhase * TWO_PI)
+                + (float) Math.sin(mTurboWhistlePhase * TWO_PI * 1.97f) * 0.10f;
+        float pressure = (float) Math.sqrt(mTurboPressure) * (0.22f + load * 0.38f);
+        return (compressorAir * 1.45f + whistle * (0.11f + spool * 0.11f)) * pressure * swell;
+    }
+
+    private float renderRealisticTurbo(float load) {
+        float rawAir = (mRandom.nextFloat() * 2f) - 1f;
+        float spool = clamp(mTurboSpool, 0f, 1f);
+        float boost = clamp(mBoost, 0f, 1f);
+        mTurboAir += (rawAir - mTurboAir) * (0.010f + spool * 0.018f);
+        mTurboWind += (mTurboAir - mTurboWind) * (0.0024f + spool * 0.0048f);
+        float broadAir = mTurboAir * 0.60f + mTurboWind * 0.95f;
+        float highAir = mTurboAir - mTurboWind;
+        mTurboBand += (highAir - mTurboBand) * (0.008f + spool * 0.014f);
+        mTurboPressure += (boost - mTurboPressure) * 0.0045f;
+
+        mTurboPhase += (0.42f + spool * 1.25f) / mSampleRate;
+        mTurboPhase -= (int) mTurboPhase;
+        mTurboWhistlePhase += (190f + spool * 830f + load * 120f) / mSampleRate;
+        mTurboWhistlePhase -= (int) mTurboWhistlePhase;
+        float compressorTone = (float) Math.sin(mTurboWhistlePhase * TWO_PI)
+                + (float) Math.sin((mTurboWhistlePhase * 1.48f + 0.17f) * TWO_PI) * 0.16f;
+        float swell = 0.78f + spool * 0.24f + (float) Math.sin(mTurboPhase * TWO_PI) * 0.018f;
+        float pressure = (float) Math.sqrt(mTurboPressure) * (0.30f + load * 0.44f);
+        float air = broadAir * 1.05f + mTurboBand * 0.34f;
+        return (air + compressorTone * (0.045f + spool * 0.090f)) * pressure * swell;
+    }
+
+    private float renderFuturisticTurbo(float load) {
+        float rawAir = (mRandom.nextFloat() * 2f) - 1f;
+        float spool = clamp(mTurboSpool, 0f, 1f);
+        float boost = clamp(mBoost, 0f, 1f);
+        mTurboAir += (rawAir - mTurboAir) * (0.018f + spool * 0.034f);
+        mTurboWind += (mTurboAir - mTurboWind) * (0.004f + spool * 0.008f);
+        mTurboPressure += (boost - mTurboPressure) * 0.007f;
+
+        mTurboPhase += (0.8f + spool * 4.2f) / mSampleRate;
+        mTurboPhase -= (int) mTurboPhase;
+        mTurboWhistlePhase += (480f + spool * 2380f + load * 380f) / mSampleRate;
+        mTurboWhistlePhase -= (int) mTurboWhistlePhase;
+        float sweep = 1f + (float) Math.sin(mTurboPhase * TWO_PI) * 0.040f;
+        float tone = (float) Math.sin(mTurboWhistlePhase * TWO_PI)
+                + (float) Math.sin((mTurboWhistlePhase * 2.01f + 0.22f) * TWO_PI) * 0.20f
+                + (float) Math.sin((mTurboWhistlePhase * 0.50f + 0.08f) * TWO_PI) * 0.12f;
+        float air = (mTurboAir - mTurboWind) * 0.48f;
+        float pressure = (float) Math.sqrt(mTurboPressure) * (0.18f + load * 0.34f);
+        return (tone * (0.12f + spool * 0.16f) + air) * pressure * sweep;
     }
 
     private void updateIdleDrift() {
@@ -501,7 +554,7 @@ public final class ZorstSynthEngine {
     }
 
     private static float saturate(float x) {
-        return (float) Math.tanh(x * 0.86f);
+        return (float) Math.tanh(x * 1.08f);
     }
 
     private static float clamp(float value, float min, float max) {
