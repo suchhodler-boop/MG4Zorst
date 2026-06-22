@@ -23,17 +23,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ github.ref_name }}"
-          $apk = "dist\MG4Zorst-0.1.12-platform-signed.apk"
+          $apk = "dist\MG4Zorst-0.1.16-platform-signed.apk"
           $sha = "$apk.sha256"
           $notes = @"
           MG4Zorst $tag
 
-          Initial public test release.
+          Test release with updater, selectable turbo types, and louder synth output.
 
           Notes:
           - Turbo mode is currently very rough and is the main sound item being worked on.
           - Alarm is the preferred audio route from in-car testing.
           - Includes procedural engine synthesis with configurable engine layout, pitch, and firing speed.
+          - Adds update checking from GitHub releases with Downloads-folder APK download.
           "@
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
