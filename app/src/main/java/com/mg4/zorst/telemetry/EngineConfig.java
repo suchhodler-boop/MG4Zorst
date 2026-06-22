@@ -14,12 +14,16 @@ public final class EngineConfig {
     public static final int ENGINE_V8 = 5;
     public static final int ENGINE_V10 = 6;
     public static final int ENGINE_V12 = 7;
+    public static final int TURBO_HAIR_DRYER = 0;
+    public static final int TURBO_REALISTIC = 1;
+    public static final int TURBO_FUTURISTIC = 2;
 
     private static int sEngineLayout = ENGINE_STRAIGHT_4;
     private static boolean sSmooth = true;
     private static boolean sLumpyCam = false;
     private static boolean sLumpyIdle = false;
     private static boolean sTurbo = false;
+    private static int sTurboType = TURBO_HAIR_DRYER;
     private static int sPitchAdjust = 0;
     private static int sFiringSpeedAdjust = 0;
     private static int sGearMode = 0;
@@ -38,6 +42,7 @@ public final class EngineConfig {
             sLumpyCam = p.getBoolean("lumpy_cam", false);
             sLumpyIdle = p.getBoolean("lumpy_idle", false);
             sTurbo = p.getBoolean("turbo", false);
+            sTurboType = clampTurboType(p.getInt("turbo_type", TURBO_HAIR_DRYER));
             sPitchAdjust = p.getInt("pitch_adjust", 0);
             sFiringSpeedAdjust = p.getInt("firing_speed_adjust", 0);
             sGearMode = p.getInt("gear_mode", 0);
@@ -58,6 +63,7 @@ public final class EngineConfig {
             e.putBoolean("lumpy_cam", sLumpyCam);
             e.putBoolean("lumpy_idle", sLumpyIdle);
             e.putBoolean("turbo", sTurbo);
+            e.putInt("turbo_type", sTurboType);
             e.putInt("pitch_adjust", sPitchAdjust);
             e.putInt("firing_speed_adjust", sFiringSpeedAdjust);
             e.putInt("gear_mode", sGearMode);
@@ -80,6 +86,7 @@ public final class EngineConfig {
                     sLumpyCam,
                     sLumpyIdle,
                     sTurbo,
+                    sTurboType,
                     sPitchAdjust,
                     sFiringSpeedAdjust,
                     sGearMode,
@@ -102,6 +109,12 @@ public final class EngineConfig {
             sLumpyCam = lumpyCam;
             sLumpyIdle = lumpyIdle;
             sTurbo = turbo;
+        }
+    }
+
+    public static void setTurboType(int turboType) {
+        synchronized (LOCK) {
+            sTurboType = clampTurboType(turboType);
         }
     }
 
@@ -150,6 +163,7 @@ public final class EngineConfig {
         public final boolean lumpyCam;
         public final boolean lumpyIdle;
         public final boolean turbo;
+        public final int turboType;
         public final int pitchAdjust;
         public final int firingSpeedAdjust;
         public final int gearMode;
@@ -159,6 +173,7 @@ public final class EngineConfig {
         public final float carVolume;
 
         Snapshot(int engineLayout, int cylinders, boolean smooth, boolean lumpyCam, boolean lumpyIdle, boolean turbo,
+                 int turboType,
                  int pitchAdjust, int firingSpeedAdjust,
                  int gearMode, float[] shiftSpeeds, boolean autoStartOn, boolean autoStartDrive, float carVolume) {
             this.engineLayout = engineLayout;
@@ -167,6 +182,7 @@ public final class EngineConfig {
             this.lumpyCam = lumpyCam;
             this.lumpyIdle = lumpyIdle;
             this.turbo = turbo;
+            this.turboType = turboType;
             this.pitchAdjust = pitchAdjust;
             this.firingSpeedAdjust = firingSpeedAdjust;
             this.gearMode = gearMode;
@@ -184,6 +200,13 @@ public final class EngineConfig {
 
     private static int clampAdjust(int value) {
         return Math.max(-10, Math.min(10, value));
+    }
+
+    private static int clampTurboType(int value) {
+        if (value < TURBO_HAIR_DRYER || value > TURBO_FUTURISTIC) {
+            return TURBO_HAIR_DRYER;
+        }
+        return value;
     }
 
     private static int cylindersForLayout(int engineLayout) {
