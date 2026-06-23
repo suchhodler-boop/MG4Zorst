@@ -21,6 +21,8 @@ public final class ZorstSynthEngine {
     private float mExhaustResonance = 0f;
     private float mCabinBoom = 0f;
     private float mRumbleState = 0f;
+    private float mPulseState = 0f;
+    private float mTestTonePhase = 0f;
     private float mBodyState = 0f;
     private float mLimiter = 0f;
     private float mBoost = 0f;
@@ -41,6 +43,7 @@ public final class ZorstSynthEngine {
     private float mLastThrottle = 0f;
     private float mLastRegen = 0f;
     private float mEventAmp = 1f;
+    private float mEventAmpTarget = 1f;
     private float mLopePhase = 0f;
     private float mIdleDriftRpm = 0f;
     private float mIdleDriftTargetRpm = 0f;
@@ -58,6 +61,13 @@ public final class ZorstSynthEngine {
         float character = config.smooth ? 0.25f : 0.55f;
         float pitchScale = (float) Math.pow(2.0, config.pitchAdjust / 24.0);
         float firingScale = (float) Math.pow(2.0, config.firingSpeedAdjust / 24.0);
+        float rumbleTune = clamp(0.68f + config.rumbleAdjust * 0.045f, 0.12f, 1.22f);
+        float exhaustTune = clamp(1f + config.exhaustToneAdjust * 0.075f, 0.30f, 1.90f);
+        float pulseSharp = clamp(1f + config.pulseSharpnessAdjust * 0.060f, 0.42f, 1.70f);
+        float idleLopeTune = clamp(1f + config.idleLopeAdjust * 0.080f, 0.20f, 1.90f);
+        float raspTune = clamp(1f + config.raspAdjust * 0.080f, 0.15f, 1.90f);
+        float gainTune = (float) Math.pow(2.0, config.outputGainAdjust / 18.0);
+        float limiterCeiling = clamp(0.985f + config.limiterAdjust * 0.006f, 0.90f, 0.995f);
 
         float throttle = signal.ready ? signal.throttle01 : 0f;
         float regen = signal.ready ? signal.regen01 : 0f;
@@ -79,13 +89,17 @@ public final class ZorstSynthEngine {
         }
         targetRpm = clamp(targetRpm, 780f, 5200f + character * 550f);
 
-        float lumpy = (config.lumpyCam ? 0.20f : 0f) + (config.lumpyIdle && speed < 3f ? 0.40f : 0f);
+        float lumpy = ((config.lumpyCam ? 0.20f : 0f) + (config.lumpyIdle && speed < 3f ? 0.40f : 0f)) * idleLopeTune;
         boolean lumpyIdleActive = (config.lumpyCam || config.lumpyIdle) && speed < 4f && throttle < 0.08f;
         float idleLope = lumpyIdleActive ? 1f : 0f;
         float rpmSmooth = targetRpm > mRpm ? (0.00055f + throttle * 0.00075f) : 0.00030f;
         updateTurbo(config, throttle, regen, mRpm);
 
-        float masterGain = master * 2.55f;
+        float masterGain = master * 1.42f * gainTune;
+        if (config.synthMode == EngineConfig.SYNTH_CLEAN_TONE) {
+            return renderCleanTone(out, frames, signal.ready, masterGain, limiterCeiling, throttle, speed);
+        }
+
         for (int i = 0; i < frames; i++) {
             mRpm += (targetRpm - mRpm) * rpmSmooth;
 
@@ -107,56 +121,99 @@ public final class ZorstSynthEngine {
             if (mCyclePhase >= 1f) {
                 mCyclePhase -= (int) mCyclePhase;
                 float randomSkew = ((mRandom.nextFloat() * 2f) - 1f) * lumpy * 0.055f;
-                mEventAmp = clamp(1f + randomSkew + lopeWave * idleLope * 0.045f, 0.86f, 1.14f);
+                mEventAmpTarget = clamp(1f + randomSkew + lopeWave * idleLope * 0.045f, 0.86f, 1.14f);
             }
+            mEventAmp += (mEventAmpTarget - mEventAmp) * (0.00045f + lumpy * 0.00020f);
 
             mSubPhase += (audioRpm / 120f) / mSampleRate;
             mSubPhase -= (int) mSubPhase;
             mRumblePhase += (audioRpm / 170f) / mSampleRate;
             mRumblePhase -= (int) mRumblePhase;
 
-            float pulse = enginePulse(config.engineLayout, mCyclePhase, lumpy) * mEventAmp;
+            float pulseRaw = enginePulse(config.engineLayout, mCyclePhase, lumpy, pulseSharp) * mEventAmp;
+            mPulseState += (pulseRaw - mPulseState) * (0.090f + pulseSharp * 0.032f);
+            float pulse = mPulseState * 0.82f + pulseRaw * 0.18f;
             float layoutSub = layoutSubScale(config.engineLayout);
             float layoutRumble = layoutRumbleScale(config.engineLayout);
             float layoutNoise = layoutNoiseScale(config.engineLayout);
             float idleClean = clamp((audioRpm - 820f) / 900f, 0.25f, 1f);
-            float sub = (float) Math.sin(mSubPhase * TWO_PI) * layoutSub * (0.34f + load * 0.13f + overrun * 0.06f);
+            float sub = (float) Math.sin(mSubPhase * TWO_PI) * layoutSub * rumbleTune * (0.16f + load * 0.055f + overrun * 0.035f);
             float slowLump = ((float) Math.sin(mRumblePhase * TWO_PI)
                     + 0.45f * (float) Math.sin((mRumblePhase * 2.07f + 0.13f) * TWO_PI))
-                    * layoutRumble * (0.14f + load * 0.04f + overrun * 0.06f + lumpy * 0.04f);
+                    * layoutRumble * rumbleTune * (0.058f + load * 0.022f + overrun * 0.030f + lumpy * 0.025f);
 
             float rawNoise = (mRandom.nextFloat() * 2f) - 1f;
-            mNoiseLow += (rawNoise - mNoiseLow) * 0.028f;
+            mNoiseLow += (rawNoise - mNoiseLow) * 0.010f;
             float highNoise = rawNoise - mNoiseLow;
-            mNoiseState += (highNoise - mNoiseState) * (0.055f + character * 0.045f);
+            mNoiseState += (highNoise - mNoiseState) * (0.012f + character * 0.010f + pulseSharp * 0.003f);
             float cylinderSmooth = clamp(3.6f / config.cylinders, 0.22f, 1.10f);
             float combustion = mNoiseState * pulse
-                    * (0.026f + idleClean * 0.012f + load * 0.025f + overrun * 0.016f)
+                    * (0.006f + idleClean * 0.004f + load * 0.010f + overrun * 0.006f)
                     * cylinderSmooth * layoutNoise;
-
-            float resonanceInput = pulse * 0.64f + combustion * 0.18f;
-            mExhaustResonance += (resonanceInput - mExhaustResonance) * (0.027f + load * 0.037f);
-            mCabinBoom += (sub - mCabinBoom) * 0.021f;
-            mRumbleState += (slowLump - mRumbleState) * 0.015f;
+            if (config.synthMode == EngineConfig.SYNTH_NO_NOISE) {
+                combustion = 0f;
+            }
+            float resonanceInput = pulse * (0.50f + exhaustTune * 0.18f) + combustion * 0.12f;
+            mExhaustResonance += (resonanceInput - mExhaustResonance) * (0.010f + load * 0.018f);
+            mCabinBoom += (sub - mCabinBoom) * 0.012f;
+            mRumbleState += (slowLump - mRumbleState) * 0.010f;
             float rasp = bandLimitedRasp(mCyclePhase, audioRpm)
                     * layoutRaspScale(config.engineLayout)
-                    * (0.001f + idleClean * 0.001f + character * 0.002f + load * 0.003f)
+                    * raspTune
+                    * (0.0005f + idleClean * 0.0004f + character * 0.0008f + load * 0.0018f)
                     * cylinderSmooth;
             float turbo = renderTurbo(config, load);
 
-            float bodyTarget = mExhaustResonance * (0.82f + load * 0.14f)
-                    + mCabinBoom * 1.12f
-                    + mRumbleState * 0.96f
+            if (config.synthMode == EngineConfig.SYNTH_NO_NOISE) {
+                rasp = 0f;
+                turbo = 0f;
+            }
+
+            float rawPulseBlend = pulse * (0.014f + pulseSharp * 0.010f);
+            float directPulse = rawPulseBlend * (3.35f + load * 0.55f);
+            float bodyTarget = mExhaustResonance * exhaustTune * (0.82f + load * 0.14f)
+                    + mCabinBoom * 0.48f
+                    + mRumbleState * 0.38f
+                    + directPulse
                     + combustion
                     + rasp;
-            mBodyState += (bodyTarget - mBodyState) * 0.085f;
+            if (config.synthMode == EngineConfig.SYNTH_PULSE_ONLY) {
+                bodyTarget = rawPulseBlend * 8.5f + mExhaustResonance * 0.72f;
+                turbo = 0f;
+            } else if (config.synthMode == EngineConfig.SYNTH_RUMBLE_ONLY) {
+                bodyTarget = mCabinBoom * 0.82f + mRumbleState * 0.58f;
+                turbo = 0f;
+            }
+            mBodyState += (bodyTarget - mBodyState) * (0.020f + pulseSharp * 0.006f);
 
             float sample = saturate((mBodyState + turbo) * masterGain * (signal.ready ? 1f : 0f)) * 1.32f;
             mLimiter = Math.max(Math.abs(sample), mLimiter * 0.999f);
-            if (mLimiter > 0.985f) {
-                sample *= 0.985f / mLimiter;
+            if (mLimiter > limiterCeiling) {
+                sample *= limiterCeiling / mLimiter;
             }
 
+            short pcm = (short) (sample * 32767f);
+            out[i * 2] = pcm;
+            out[i * 2 + 1] = pcm;
+        }
+        return frames * 2;
+    }
+
+    private int renderCleanTone(short[] out, int frames, boolean ready, float masterGain,
+                                float limiterCeiling, float throttle, float speed) {
+        float hz = 95f + throttle * 185f + speed * 0.42f;
+        float amp = ready ? 0.26f : 0f;
+        for (int i = 0; i < frames; i++) {
+            mTestTonePhase += hz / mSampleRate;
+            mTestTonePhase -= (int) mTestTonePhase;
+            float sample = ((float) Math.sin(mTestTonePhase * TWO_PI)
+                    + 0.18f * (float) Math.sin(mTestTonePhase * TWO_PI * 2f))
+                    * amp * masterGain;
+            sample = saturate(sample) * 1.18f;
+            mLimiter = Math.max(Math.abs(sample), mLimiter * 0.999f);
+            if (mLimiter > limiterCeiling) {
+                sample *= limiterCeiling / mLimiter;
+            }
             short pcm = (short) (sample * 32767f);
             out[i * 2] = pcm;
             out[i * 2 + 1] = pcm;
@@ -185,6 +242,10 @@ public final class ZorstSynthEngine {
         }
         if (gearMode == 5) {
             float[] ratios = {82f, 57f, 42f, 32f, 25f};
+            return ratios[Math.max(0, Math.min(gear - 1, ratios.length - 1))];
+        }
+        if (gearMode == 6) {
+            float[] ratios = {86f, 63f, 48f, 37f, 29f, 23f};
             return ratios[Math.max(0, Math.min(gear - 1, ratios.length - 1))];
         }
         return 0f;
@@ -298,13 +359,57 @@ public final class ZorstSynthEngine {
         mIdleDriftRpm += (mIdleDriftTargetRpm - mIdleDriftRpm) * 0.00008f;
     }
 
-    private static float enginePulse(int engineLayout, float phase, float lumpy) {
+    private static float smoothFiringWave(int engineLayout, float phase, float lumpy, float pulseSharp) {
+        float[] offsets = firingOffsets(engineLayout);
+        float width = clamp(0.20f / pulseSharp + lumpy * 0.018f, 0.085f, 0.34f);
+        float sum = 0f;
+        for (int i = 0; i < offsets.length; i++) {
+            float d = Math.abs(phase - offsets[i]);
+            d = Math.min(d, 1f - d);
+            if (d < width) {
+                float x = 0.5f + 0.5f * (float) Math.cos((d / width) * Math.PI);
+                sum += x * exhaustGroupWeight(engineLayout, i);
+            }
+        }
+        return clamp(sum / Math.max(1f, offsets.length * 0.32f), 0f, 1.25f);
+    }
+
+    private static float engineTone(int engineLayout, float phase, float foldPhase, float load, float idleClean) {
+        float p = phase * TWO_PI;
+        float f = foldPhase * TWO_PI;
+        float fundamental = (float) Math.sin(p);
+        float second = (float) Math.sin(p * 2f + 0.13f);
+        float third = (float) Math.sin(p * 3f + 0.31f);
+        float half = (float) Math.sin(f + 0.21f);
+        float weight = 0.34f + load * 0.16f + idleClean * 0.06f;
+        switch (engineLayout) {
+            case EngineConfig.ENGINE_3_CYL:
+                return fundamental * weight + half * 0.18f + second * 0.10f;
+            case EngineConfig.ENGINE_FLAT_4:
+                return fundamental * (weight * 0.86f) + second * 0.20f + half * 0.12f;
+            case EngineConfig.ENGINE_STRAIGHT_6:
+                return fundamental * (weight * 0.94f) + second * 0.14f + third * 0.06f;
+            case EngineConfig.ENGINE_V6:
+                return fundamental * (weight * 0.88f) + half * 0.16f + second * 0.13f;
+            case EngineConfig.ENGINE_V8:
+                return fundamental * (weight * 1.02f) + half * 0.20f + second * 0.10f;
+            case EngineConfig.ENGINE_V10:
+                return fundamental * (weight * 0.88f) + second * 0.14f + third * 0.10f;
+            case EngineConfig.ENGINE_V12:
+                return fundamental * (weight * 0.76f) + second * 0.12f + third * 0.08f;
+            case EngineConfig.ENGINE_STRAIGHT_4:
+            default:
+                return fundamental * weight + second * 0.17f + third * 0.05f;
+        }
+    }
+
+    private static float enginePulse(int engineLayout, float phase, float lumpy, float pulseSharp) {
         int[] order = firingOrder(engineLayout);
         float[] bank = bankWeights(engineLayout);
         float[] offsets = firingOffsets(engineLayout);
         float sum = 0f;
         float runner = 0f;
-        float width = pulseWidth(engineLayout, lumpy);
+        float width = pulseWidth(engineLayout, lumpy) / pulseSharp;
         for (int i = 0; i < order.length; i++) {
             float eventPhase = offsets[Math.min(i, offsets.length - 1)];
             int cylinder = order[i] - 1;
@@ -312,9 +417,9 @@ public final class ZorstSynthEngine {
             float grouped = exhaustGroupWeight(engineLayout, i);
             float uneven = 1f + ((i % 2 == 0) ? lumpy * 0.16f : -lumpy * 0.12f);
             float attack = pulseAt(phase, eventPhase, width) * bankWeight * grouped * uneven;
-            float tail = pulseAt(phase, eventPhase + width * 2.2f, width * 3.2f) * (0.20f + lumpy * 0.06f) * grouped;
+            float tail = pulseAt(phase, eventPhase + width * 2.4f, width * 4.4f) * (0.24f + lumpy * 0.05f) * grouped;
             sum += attack + tail;
-            runner += pulseAt(phase, eventPhase + bankWeight * 0.014f, width * 4.8f) * 0.070f * grouped;
+            runner += pulseAt(phase, eventPhase + bankWeight * 0.014f, width * 5.8f) * 0.085f * grouped;
         }
         return (sum + runner) * layoutPulseScale(engineLayout) / densityDivisor(order.length);
     }
@@ -393,6 +498,28 @@ public final class ZorstSynthEngine {
                 return 0.64f;
             default:
                 return 1.0f;
+        }
+    }
+
+    private static float layoutToneScale(int engineLayout) {
+        switch (engineLayout) {
+            case EngineConfig.ENGINE_3_CYL:
+                return 0.92f;
+            case EngineConfig.ENGINE_FLAT_4:
+                return 0.88f;
+            case EngineConfig.ENGINE_STRAIGHT_6:
+                return 0.70f;
+            case EngineConfig.ENGINE_V6:
+                return 0.82f;
+            case EngineConfig.ENGINE_V8:
+                return 0.76f;
+            case EngineConfig.ENGINE_V10:
+                return 0.68f;
+            case EngineConfig.ENGINE_V12:
+                return 0.62f;
+            case EngineConfig.ENGINE_STRAIGHT_4:
+            default:
+                return 0.86f;
         }
     }
 

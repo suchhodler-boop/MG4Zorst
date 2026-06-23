@@ -2,7 +2,7 @@ $ErrorActionPreference = "Stop"
 
 $root = Split-Path -Parent $PSScriptRoot
 $apkIn = Join-Path $root "app\build\outputs\apk\release\app-release-unsigned.apk"
-$apkOut = Join-Path $root "app\build\outputs\apk\release\MG4Zorst-0.1.16-platform-signed.apk"
+$apkOut = Join-Path $root "app\build\outputs\apk\release\MG4Zorst-0.1.22-platform-signed.apk"
 $key = Join-Path $PSScriptRoot "platform.pk8"
 $cert = Join-Path $PSScriptRoot "platform.x509.pem"
 $buildTools = Get-ChildItem "$env:LOCALAPPDATA\Android\Sdk\build-tools" -Directory | Sort-Object Name -Descending | Select-Object -First 1

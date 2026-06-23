@@ -48,7 +48,7 @@ import java.util.Locale;
 
 public final class MainActivity extends Activity {
     private static final int REQUEST_WRITE_STORAGE_FOR_UPDATE = 41;
-    private static final String CURRENT_VERSION = "0.1.16";
+    private static final String CURRENT_VERSION = "0.1.22";
     private static final String PUBLISHED_VERSION = "Published version: " + CURRENT_VERSION;
     private static final String RELEASES_LATEST_URL = "https://api.github.com/repos/suchhodler-boop/MG4Zorst/releases/latest";
     private static final int BG = Color.rgb(10, 12, 15);
@@ -143,24 +143,44 @@ public final class MainActivity extends Activity {
         root.addView(mTelemetry, matchWrap());
 
         LinearLayout menu = new LinearLayout(this);
-        menu.setOrientation(LinearLayout.HORIZONTAL);
+        menu.setOrientation(LinearLayout.VERTICAL);
         menu.setGravity(Gravity.CENTER);
         menu.setPadding(0, 34, 0, 0);
         root.addView(menu, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER);
+        menu.addView(topRow, matchWrap());
+
         Button startup = menuButton("Start up options");
         startup.setOnClickListener(v -> showStartupDialog());
-        menu.addView(startup, menuParams());
+        topRow.addView(startup, menuParams());
 
         Button test = menuButton("Test");
         test.setOnClickListener(v -> showTestDialog());
-        menu.addView(test, menuParams());
+        topRow.addView(test, menuParams());
 
-        Button config = menuButton("Configuration");
-        config.setOnClickListener(v -> showConfigDialog());
-        menu.addView(config, menuParams());
+        Button engine = menuButton("Engine Configuration");
+        engine.setOnClickListener(v -> showEngineConfigDialog());
+        topRow.addView(engine, menuParams());
+
+        LinearLayout bottomRow = new LinearLayout(this);
+        bottomRow.setOrientation(LinearLayout.HORIZONTAL);
+        bottomRow.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams bottomParams = matchWrap();
+        bottomParams.topMargin = 14;
+        menu.addView(bottomRow, bottomParams);
+
+        Button gearbox = menuButton("Gearbox");
+        gearbox.setOnClickListener(v -> showGearboxDialog());
+        bottomRow.addView(gearbox, menuParams());
+
+        Button turbo = menuButton("Turbo");
+        turbo.setOnClickListener(v -> showTurboDialog());
+        bottomRow.addView(turbo, menuParams());
 
         TextView hint = label("Car mode uses live MG4 pedal and speed. Test mode uses manual sliders.", 14, MUTED);
         hint.setGravity(Gravity.CENTER);
@@ -237,8 +257,8 @@ public final class MainActivity extends Activity {
         gears.setOrientation(LinearLayout.HORIZONTAL);
         gears.setGravity(Gravity.CENTER);
         panel.addView(gears, matchWrap());
-        int[] gearModes = {0, 4, 5};
-        String[] gearLabels = {"No gears", "4 gears", "5 gears"};
+        int[] gearModes = {0, 4, 5, 6};
+        String[] gearLabels = {"No gears", "4 gears", "5 gears", "6 gears"};
         for (int i = 0; i < gearModes.length; i++) {
             final int mode = gearModes[i];
             Button gear = optionButton(gearLabels[i], config.gearMode == mode);
@@ -251,8 +271,7 @@ public final class MainActivity extends Activity {
             gears.addView(gear, equalButtonParams());
         }
         turbo.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            EngineConfig.Snapshot now = EngineConfig.snapshot();
-            EngineConfig.setEngineType(now.smooth, now.lumpyCam, now.lumpyIdle, isChecked);
+            EngineConfig.setTurboEnabled(isChecked);
             EngineConfig.save(this);
         });
 
@@ -290,11 +309,40 @@ public final class MainActivity extends Activity {
         routeRow.setGravity(Gravity.CENTER);
         panel.addView(routeRow, matchWrap());
 
-        Button audioRoute = actionButton("Audio Route: " + SignalState.getAudioRouteName());
-        audioRoute.setOnClickListener(v -> showAudioRouteDialog());
-        routeRow.addView(audioRoute, centeredButtonParams());
+        Button synthMode = actionButton("Synth Mode: " + synthModeName(config.synthMode));
+        synthMode.setOnClickListener(v -> showSynthModeDialog());
+        routeRow.addView(synthMode, centeredButtonParams());
 
         showDialog(dialog, panel, 820);
+    }
+
+    private void showSynthModeDialog() {
+        final Dialog dialog = new Dialog(this);
+        LinearLayout panel = dialogPanel("SYNTH MODES", "Use these to isolate the crackle source");
+
+        EngineConfig.Snapshot config = EngineConfig.snapshot();
+        int[] modes = {
+                EngineConfig.SYNTH_ENGINE,
+                EngineConfig.SYNTH_CLEAN_TONE,
+                EngineConfig.SYNTH_NO_NOISE,
+                EngineConfig.SYNTH_PULSE_ONLY,
+                EngineConfig.SYNTH_RUMBLE_ONLY
+        };
+        for (int mode : modes) {
+            Button b = optionButton(synthModeName(mode), config.synthMode == mode);
+            b.setOnClickListener(v -> {
+                EngineConfig.setSynthMode(mode);
+                EngineConfig.save(this);
+                dialog.dismiss();
+                showTestDialog();
+            });
+            panel.addView(b, matchButtonParams());
+        }
+
+        Button close = actionButton("Close");
+        close.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(close, centeredButtonParams());
+        showDialog(dialog, panel, 640);
     }
 
     private void showAudioRouteDialog() {
@@ -343,10 +391,10 @@ public final class MainActivity extends Activity {
         updateStatus();
     }
 
-    private void showConfigDialog() {
+    private void showEngineConfigDialog() {
         EngineConfig.load(this);
         final Dialog dialog = new Dialog(this);
-        LinearLayout panel = dialogPanel("CONFIGURATION", "Engine sound model");
+        LinearLayout panel = dialogPanel("ENGINE CONFIGURATION", "Per-engine sound tuning");
 
         ScrollView scroll = new ScrollView(this);
         LinearLayout columns = new LinearLayout(this);
@@ -373,7 +421,7 @@ public final class MainActivity extends Activity {
                 EngineConfig.setEngineLayout(engine);
                 EngineConfig.save(this);
                 dialog.dismiss();
-                showConfigDialog();
+                showEngineConfigDialog();
             });
             left.addView(b, matchButtonParams());
         }
@@ -383,29 +431,9 @@ public final class MainActivity extends Activity {
         CheckBox smooth = check("Smooth", snapshot.smooth);
         CheckBox lumpyCam = check("Lumpy Cam", snapshot.lumpyCam);
         CheckBox lumpyIdle = check("Lumpy Idle", snapshot.lumpyIdle);
-        CheckBox turbo = check("Turbo", snapshot.turbo);
         center.addView(smooth, matchWrap());
         center.addView(lumpyCam, matchWrap());
         center.addView(lumpyIdle, matchWrap());
-        center.addView(turbo, matchWrap());
-        center.addView(label("Turbo Type", 15, TEXT), matchWrap());
-        int[] turboTypes = {
-                EngineConfig.TURBO_HAIR_DRYER,
-                EngineConfig.TURBO_REALISTIC,
-                EngineConfig.TURBO_FUTURISTIC
-        };
-        String[] turboLabels = {"Hair Dryer", "Realistic", "Futuristic"};
-        for (int i = 0; i < turboTypes.length; i++) {
-            final int type = turboTypes[i];
-            Button b = optionButton(turboLabels[i], snapshot.turboType == type);
-            b.setOnClickListener(v -> {
-                EngineConfig.setTurboType(type);
-                EngineConfig.save(this);
-                dialog.dismiss();
-                showConfigDialog();
-            });
-            center.addView(b, matchButtonParams());
-        }
         center.addView(stepperRow("Pitch", snapshot.pitchAdjust,
                 value -> {
                     EngineConfig.setPitchAdjust(value);
@@ -423,18 +451,69 @@ public final class MainActivity extends Activity {
             } else if ((buttonView == lumpyCam || buttonView == lumpyIdle) && checked) {
                 smooth.setChecked(false);
             }
-            EngineConfig.setEngineType(smooth.isChecked(), lumpyCam.isChecked(), lumpyIdle.isChecked(), turbo.isChecked());
+            EngineConfig.setEngineType(smooth.isChecked(), lumpyCam.isChecked(), lumpyIdle.isChecked());
             EngineConfig.save(this);
         };
         smooth.setOnCheckedChangeListener(typeListener);
         lumpyCam.setOnCheckedChangeListener(typeListener);
         lumpyIdle.setOnCheckedChangeListener(typeListener);
-        turbo.setOnCheckedChangeListener(typeListener);
         columns.addView(center, columnParams());
 
-        LinearLayout right = configColumn("Gears");
-        int[] gearModes = {0, 4, 5};
-        String[] gearLabels = {"None", "4", "5"};
+        LinearLayout right = configColumn("Sound Shape");
+        right.addView(stepperRow("Rumble", snapshot.rumbleAdjust,
+                value -> {
+                    EngineConfig.setRumbleAdjust(value);
+                    EngineConfig.save(this);
+                }), matchWrap());
+        right.addView(stepperRow("Exhaust Tone", snapshot.exhaustToneAdjust,
+                value -> {
+                    EngineConfig.setExhaustToneAdjust(value);
+                    EngineConfig.save(this);
+                }), matchWrap());
+        right.addView(stepperRow("Pulse Sharpness", snapshot.pulseSharpnessAdjust,
+                value -> {
+                    EngineConfig.setPulseSharpnessAdjust(value);
+                    EngineConfig.save(this);
+                }), matchWrap());
+        right.addView(stepperRow("Idle Lope", snapshot.idleLopeAdjust,
+                value -> {
+                    EngineConfig.setIdleLopeAdjust(value);
+                    EngineConfig.save(this);
+                }), matchWrap());
+        right.addView(stepperRow("Rasp", snapshot.raspAdjust,
+                value -> {
+                    EngineConfig.setRaspAdjust(value);
+                    EngineConfig.save(this);
+                }), matchWrap());
+        Button advanced = actionButton("Advanced / Warning");
+        advanced.setOnClickListener(v -> showAdvancedAudioDialog());
+        right.addView(advanced, matchButtonParams());
+        columns.addView(right, columnParams());
+
+        scroll.addView(columns);
+        panel.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                390));
+
+        Button close = actionButton("Close");
+        close.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(close, centeredButtonParams());
+        showDialog(dialog, panel, 1040);
+    }
+
+    private void showGearboxDialog() {
+        EngineConfig.load(this);
+        final Dialog dialog = new Dialog(this);
+        LinearLayout panel = dialogPanel("GEARBOX", "Virtual shift settings");
+
+        EngineConfig.Snapshot snapshot = EngineConfig.snapshot();
+        LinearLayout modes = new LinearLayout(this);
+        modes.setOrientation(LinearLayout.HORIZONTAL);
+        modes.setGravity(Gravity.CENTER);
+        panel.addView(modes, matchWrap());
+
+        int[] gearModes = {0, 4, 5, 6};
+        String[] gearLabels = {"None", "4 speed", "5 speed", "6 speed"};
         for (int i = 0; i < gearModes.length; i++) {
             final int mode = gearModes[i];
             Button b = optionButton(gearLabels[i], snapshot.gearMode == mode);
@@ -442,24 +521,19 @@ public final class MainActivity extends Activity {
                 EngineConfig.setGears(mode);
                 EngineConfig.save(this);
                 dialog.dismiss();
-                showConfigDialog();
+                showGearboxDialog();
             });
-            right.addView(b, matchButtonParams());
+            modes.addView(b, equalButtonParams());
         }
-        right.addView(label("Advanced options", 15, TEXT), matchWrap());
-        EditText[] shifts = new EditText[4];
+
+        int shiftCount = snapshot.gearMode == 0 ? 0 : snapshot.gearMode;
+        EditText[] shifts = new EditText[shiftCount];
         for (int i = 0; i < shifts.length; i++) {
             shifts[i] = edit(String.format(Locale.US, "%.0f", snapshot.shiftSpeeds[i]));
-            TextView rowLabel = label("Shift " + (i + 1) + " km/h", 13, MUTED);
-            right.addView(rowLabel, matchWrap());
-            right.addView(shifts[i], matchWrap());
+            TextView rowLabel = label("Gear " + (i + 1) + " speed km/h", 13, MUTED);
+            panel.addView(rowLabel, matchWrap());
+            panel.addView(shifts[i], matchWrap());
         }
-        columns.addView(right, columnParams());
-
-        scroll.addView(columns);
-        panel.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                390));
 
         Button save = actionButton("Save");
         save.setOnClickListener(v -> {
@@ -473,7 +547,69 @@ public final class MainActivity extends Activity {
             dialog.dismiss();
         });
         panel.addView(save, centeredButtonParams());
-        showDialog(dialog, panel, 1040);
+        showDialog(dialog, panel, 820);
+    }
+
+    private void showTurboDialog() {
+        EngineConfig.load(this);
+        final Dialog dialog = new Dialog(this);
+        LinearLayout panel = dialogPanel("TURBO", "Boost sound settings");
+        EngineConfig.Snapshot snapshot = EngineConfig.snapshot();
+
+        CheckBox turbo = check("Turbo", snapshot.turbo);
+        turbo.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            EngineConfig.setTurboEnabled(isChecked);
+            EngineConfig.save(this);
+        });
+        panel.addView(turbo, matchWrap());
+
+        int[] turboTypes = {
+                EngineConfig.TURBO_HAIR_DRYER,
+                EngineConfig.TURBO_REALISTIC,
+                EngineConfig.TURBO_FUTURISTIC
+        };
+        String[] turboLabels = {"Hair Dryer", "Realistic", "Futuristic"};
+        for (int i = 0; i < turboTypes.length; i++) {
+            final int type = turboTypes[i];
+            Button b = optionButton(turboLabels[i], snapshot.turboType == type);
+            b.setOnClickListener(v -> {
+                EngineConfig.setTurboType(type);
+                EngineConfig.save(this);
+                dialog.dismiss();
+                showTurboDialog();
+            });
+            panel.addView(b, matchButtonParams());
+        }
+
+        Button close = actionButton("Close");
+        close.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(close, centeredButtonParams());
+        showDialog(dialog, panel, 620);
+    }
+
+    private void showAdvancedAudioDialog() {
+        EngineConfig.load(this);
+        final Dialog dialog = new Dialog(this);
+        EngineConfig.Snapshot snapshot = EngineConfig.snapshot();
+        LinearLayout panel = dialogPanel("ADVANCED AUDIO", "These can make the sound ugly fast");
+        TextView warning = label("Use small changes. Gain and limiter affect clipping, distortion, and speaker harshness.", 14, MUTED);
+        warning.setGravity(Gravity.CENTER);
+        panel.addView(warning, matchWrap());
+        panel.addView(stepperRow("Gain", snapshot.outputGainAdjust,
+                value -> {
+                    EngineConfig.setOutputGainAdjust(value);
+                    EngineConfig.save(this);
+                }), matchWrap());
+        panel.addView(stepperRow("Limiter", snapshot.limiterAdjust,
+                value -> {
+                    EngineConfig.setLimiterAdjust(value);
+                    EngineConfig.save(this);
+                }), matchWrap());
+
+        Button close = actionButton("Close");
+        close.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(close, centeredButtonParams());
+        showDialog(dialog, panel, 620);
     }
 
     private SeekBar addSlider(LinearLayout root, String name, int progress, int min, int max) {
@@ -530,8 +666,7 @@ public final class MainActivity extends Activity {
     }
 
     private void runTurboTest() {
-        EngineConfig.Snapshot now = EngineConfig.snapshot();
-        EngineConfig.setEngineType(now.smooth, now.lumpyCam, now.lumpyIdle, true);
+        EngineConfig.setTurboEnabled(true);
         EngineConfig.save(this);
 
         mRunning = true;
@@ -698,6 +833,22 @@ public final class MainActivity extends Activity {
         view.setTextColor(color);
         view.setPadding(0, 6, 0, 6);
         return view;
+    }
+
+    private static String synthModeName(int mode) {
+        switch (mode) {
+            case EngineConfig.SYNTH_CLEAN_TONE:
+                return "Clean Tone";
+            case EngineConfig.SYNTH_NO_NOISE:
+                return "No Noise";
+            case EngineConfig.SYNTH_PULSE_ONLY:
+                return "Pulse Only";
+            case EngineConfig.SYNTH_RUMBLE_ONLY:
+                return "Rumble Only";
+            case EngineConfig.SYNTH_ENGINE:
+            default:
+                return "Engine";
+        }
     }
 
     private GradientDrawable round(int color, int radius, int strokeColor) {

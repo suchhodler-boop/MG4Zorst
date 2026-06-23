@@ -14,8 +14,10 @@ tuned around throttle, regen, speed, and load without dealing with .wav files.
   master volume.
 - Update checker downloads newer GitHub release APKs to the Downloads folder
   for manual installation.
-- Configuration controls for engine layout, smooth/lumpy modes, turbo type,
-  pitch, firing speed, gears, and shift speeds.
+- Split tuning menus for engine configuration, gearbox, and turbo settings.
+- Engine tuning is remembered per engine layout, including pitch, firing speed,
+  rumble, exhaust tone, pulse sharpness, idle lope, rasp, gain, and limiter.
+- Gearbox supports no gears, 4 speed, 5 speed, and 6 speed modes.
 - Platform-key signing helper for MG4 installation.
 
 ## Current Status
@@ -34,7 +36,7 @@ boost sound does not yet sound realistic.
 Signed APK output:
 
 ```text
-app\build\outputs\apk\release\MG4Zorst-0.1.16-platform-signed.apk
+app\build\outputs\apk\release\MG4Zorst-0.1.22-platform-signed.apk
 ```
 
 The included platform signing keys are generic Android platform keys used for
