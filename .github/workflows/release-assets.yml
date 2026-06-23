@@ -23,7 +23,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ github.ref_name }}"
-          $apk = "dist\MG4Zorst-0.1.16-platform-signed.apk"
+          $version = $tag.TrimStart("v", "V")
+          $apk = "dist\MG4Zorst-$version-platform-signed.apk"
           $sha = "$apk.sha256"
           $notes = @"
           MG4Zorst $tag
