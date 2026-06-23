@@ -29,17 +29,18 @@ jobs:
           $notes = @"
           MG4Zorst $tag
 
-          Test release with updater, selectable turbo types, and louder synth output.
+          Audio balance test release.
 
           Notes:
-          - Turbo mode is currently very rough and is the main sound item being worked on.
-          - Alarm is the preferred audio route from in-car testing.
-          - Includes procedural engine synthesis with configurable engine layout, pitch, and firing speed.
-          - Adds update checking from GitHub releases with Downloads-folder APK download.
+          - Rebalanced Engine mode so it uses more of the clean direct pulse layer heard in Pulse Only.
+          - Raised the clean rumble layer slightly after v0.1.21 made it almost disappear.
+          - Kept master volume at the safer reduced ceiling from v0.1.21 to avoid clipping at high slider values.
+          - Retains synth diagnostic modes: Engine, Clean Tone, No Noise, Pulse Only, and Rumble Only.
+          - Turbo is still rough and remains a later sound-design item.
           "@
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release edit $tag --prerelease=false --latest
+            gh release edit $tag --notes $notes --prerelease=false --latest
             gh release upload $tag $apk $sha --clobber
           } else {
             gh release create $tag $apk $sha --title "MG4Zorst $tag" --notes $notes --latest
