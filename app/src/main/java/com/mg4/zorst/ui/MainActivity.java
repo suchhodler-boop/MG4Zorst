@@ -3,10 +3,14 @@ package com.mg4.zorst.ui;
 import android.Manifest;
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -16,6 +20,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -30,7 +35,9 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.mg4.zorst.diagnostics.DiagnosticLogger;
 import com.mg4.zorst.service.ZorstService;
+import com.mg4.zorst.telemetry.DriveSignal;
 import com.mg4.zorst.telemetry.EngineConfig;
 import com.mg4.zorst.telemetry.SignalState;
 
@@ -48,7 +55,8 @@ import java.util.Locale;
 
 public final class MainActivity extends Activity {
     private static final int REQUEST_WRITE_STORAGE_FOR_UPDATE = 41;
-    private static final String CURRENT_VERSION = "0.1.22";
+    private static final int REQUEST_WRITE_STORAGE_FOR_LOG = 42;
+    private static final String CURRENT_VERSION = "0.1.62";
     private static final String PUBLISHED_VERSION = "Published version: " + CURRENT_VERSION;
     private static final String RELEASES_LATEST_URL = "https://api.github.com/repos/suchhodler-boop/MG4Zorst/releases/latest";
     private static final int BG = Color.rgb(10, 12, 15);
@@ -60,6 +68,11 @@ public final class MainActivity extends Activity {
 
     private TextView mStatus;
     private TextView mTelemetry;
+    private View mMainPage;
+    private View mGaugePage;
+    private RpmGaugeView mRpmGauge;
+    private TextView mDigitalGear;
+    private TextView mDigitalRpm;
     private SeekBar mThrottle;
     private SeekBar mSpeed;
     private SeekBar mMaster;
@@ -67,13 +80,16 @@ public final class MainActivity extends Activity {
     private boolean mManualMode;
     private UpdateInfo mPendingUpdate;
     private boolean mUpdatePromptShowing;
+    private boolean mShowingGaugePage;
+    private float mTouchDownX;
+    private float mTouchDownY;
 
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private final Runnable mStatusTick = new Runnable() {
         @Override
         public void run() {
             updateStatus();
-            mHandler.postDelayed(this, 250);
+            mHandler.postDelayed(this, mShowingGaugePage ? 33 : 160);
         }
     };
 
@@ -81,6 +97,9 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         EngineConfig.load(this);
+        EngineConfig.Snapshot config = EngineConfig.snapshot();
+        DiagnosticLogger.configure(this, config.loggingEnabled, config.verboseLogging);
+        DiagnosticLogger.log("ui", "main created version=" + CURRENT_VERSION);
         setContentView(buildShell());
         mHandler.postDelayed(() -> checkForUpdates(false), 900);
     }
@@ -99,11 +118,56 @@ public final class MainActivity extends Activity {
         super.onPause();
     }
 
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event.getAction() == MotionEvent.ACTION_DOWN) {
+            mTouchDownX = event.getX();
+            mTouchDownY = event.getY();
+        } else if (event.getAction() == MotionEvent.ACTION_UP) {
+            float deltaX = event.getX() - mTouchDownX;
+            float deltaY = event.getY() - mTouchDownY;
+            if (Math.abs(deltaX) > 140f && Math.abs(deltaY) < 90f) {
+                if (deltaX > 0f && !mShowingGaugePage) {
+                    showGaugePage(true);
+                    return true;
+                } else if (deltaX < 0f && mShowingGaugePage) {
+                    showGaugePage(false);
+                    return true;
+                }
+            }
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
     private FrameLayout buildShell() {
         FrameLayout shell = new FrameLayout(this);
-        shell.addView(buildLayout(), new FrameLayout.LayoutParams(
+        mMainPage = buildLayout();
+        mGaugePage = buildGaugeLayout();
+        mGaugePage.setVisibility(View.GONE);
+        shell.addView(mMainPage, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
+        shell.addView(mGaugePage, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        View.OnTouchListener swipe = (view, event) -> {
+            if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                mTouchDownX = event.getX();
+                return false;
+            }
+            if (event.getAction() == MotionEvent.ACTION_UP) {
+                float delta = event.getX() - mTouchDownX;
+                if (delta > 120f && !mShowingGaugePage) {
+                    showGaugePage(true);
+                } else if (delta < -120f && mShowingGaugePage) {
+                    showGaugePage(false);
+                }
+                return false;
+            }
+            return false;
+        };
+        mMainPage.setOnTouchListener(swipe);
+        mGaugePage.setOnTouchListener(swipe);
 
         Button update = actionButton("Check for Update");
         update.setOnClickListener(v -> checkForUpdates(true));
@@ -182,11 +246,77 @@ public final class MainActivity extends Activity {
         turbo.setOnClickListener(v -> showTurboDialog());
         bottomRow.addView(turbo, menuParams());
 
+        Button diagnostics = menuButton("Diagnostics + Logs");
+        diagnostics.setOnClickListener(v -> showDiagnosticsDialog());
+        bottomRow.addView(diagnostics, menuParams());
+
+        Button dials = menuButton("Dials");
+        dials.setOnClickListener(v -> showGaugePage(true));
+        bottomRow.addView(dials, menuParams());
+
         TextView hint = label("Car mode uses live MG4 pedal and speed. Test mode uses manual sliders.", 14, MUTED);
         hint.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams hintParams = matchWrap();
         hintParams.topMargin = 28;
         root.addView(hint, hintParams);
+        return root;
+    }
+
+    private LinearLayout buildGaugeLayout() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(24, 20, 24, 20);
+        root.setBackgroundColor(BG);
+
+        // v0.1.63: back button top-left (no longer a centred stack).
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        Button back = actionButton("Back");
+        back.setOnClickListener(v -> showGaugePage(false));
+        topBar.addView(back, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        TextView title = label("MG4Zorst", 26, TEXT);
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        title.setPadding(24, 0, 0, 0);
+        topBar.addView(title, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(topBar, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        // v0.1.63: the gauge fills the page and draws itself centred at the
+        // largest square that fits (onDraw already squares to min(w,h)), so it
+        // can't clip or sit off-centre on any screen. Digital RPM + gear digit
+        // live in a right-hand column.
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.HORIZONTAL);
+
+        mRpmGauge = new RpmGaugeView(this);
+        content.addView(mRpmGauge, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 3f));
+
+        LinearLayout rightCol = new LinearLayout(this);
+        rightCol.setOrientation(LinearLayout.VERTICAL);
+        rightCol.setGravity(Gravity.CENTER);
+
+        mDigitalRpm = label("0 RPM", 28, TEXT);
+        mDigitalRpm.setGravity(Gravity.CENTER);
+        rightCol.addView(mDigitalRpm, matchWrap());
+
+        TextView gearLabel = label("GEAR", 16, MUTED);
+        gearLabel.setGravity(Gravity.CENTER);
+        gearLabel.setPadding(0, 44, 0, 0);
+        rightCol.addView(gearLabel, matchWrap());
+
+        mDigitalGear = label("D", 76, ACCENT);
+        mDigitalGear.setGravity(Gravity.CENTER);
+        rightCol.addView(mDigitalGear, matchWrap());
+
+        content.addView(rightCol, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+
+        root.addView(content, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         return root;
     }
 
@@ -222,6 +352,7 @@ public final class MainActivity extends Activity {
 
         EngineConfig.Snapshot config = EngineConfig.snapshot();
         SeekBar carVolume = addSlider(panel, "Car mode volume", Math.round(config.carVolume * 100f), 0, 100);
+        SeekBar turboVolume = addSlider(panel, "Turbo volume", config.turboVolume, 0, 100);
         CheckBox autoOn = check("Auto start on", config.autoStartOn);
         CheckBox autoDrive = check("Auto start drive", config.autoStartDrive);
         panel.addView(label("", 1, MUTED), matchWrap());
@@ -326,7 +457,8 @@ public final class MainActivity extends Activity {
                 EngineConfig.SYNTH_CLEAN_TONE,
                 EngineConfig.SYNTH_NO_NOISE,
                 EngineConfig.SYNTH_PULSE_ONLY,
-                EngineConfig.SYNTH_RUMBLE_ONLY
+                EngineConfig.SYNTH_RUMBLE_ONLY,
+                EngineConfig.SYNTH_SAMPLED_V6
         };
         for (int mode : modes) {
             Button b = optionButton(synthModeName(mode), config.synthMode == mode);
@@ -411,9 +543,10 @@ public final class MainActivity extends Activity {
                 EngineConfig.ENGINE_V6,
                 EngineConfig.ENGINE_V8,
                 EngineConfig.ENGINE_V10,
-                EngineConfig.ENGINE_V12
+                EngineConfig.ENGINE_V12,
+                EngineConfig.ENGINE_ROTARY
         };
-        String[] engineLabels = {"3 cyl", "Straight 4", "Flat 4", "Straight 6", "V6", "V8", "V10", "V12"};
+        String[] engineLabels = {"3 cyl", "Straight 4", "Flat 4", "Straight 6", "V6", "V8", "V10", "V12", "Rotary 13B"};
         for (int i = 0; i < engineOptions.length; i++) {
             final int engine = engineOptions[i];
             Button b = optionButton(engineLabels[i], snapshot.engineLayout == engine);
@@ -442,6 +575,16 @@ public final class MainActivity extends Activity {
         center.addView(stepperRow("Firing Speed", snapshot.firingSpeedAdjust,
                 value -> {
                     EngineConfig.setFiringSpeedAdjust(value);
+                    EngineConfig.save(this);
+                }), matchWrap());
+        center.addView(stepperRow("Inertia", snapshot.inertiaAdjust,
+                value -> {
+                    EngineConfig.setInertiaAdjust(value);
+                    EngineConfig.save(this);
+                }), matchWrap());
+        center.addView(rpmStepperRow("Max RPM", snapshot.maxRpm,
+                value -> {
+                    EngineConfig.setMaxRpm(value);
                     EngineConfig.save(this);
                 }), matchWrap());
         CompoundButton.OnCheckedChangeListener typeListener = (buttonView, checked) -> {
@@ -507,10 +650,12 @@ public final class MainActivity extends Activity {
         LinearLayout panel = dialogPanel("GEARBOX", "Virtual shift settings");
 
         EngineConfig.Snapshot snapshot = EngineConfig.snapshot();
-        LinearLayout modes = new LinearLayout(this);
-        modes.setOrientation(LinearLayout.HORIZONTAL);
-        modes.setGravity(Gravity.CENTER);
-        panel.addView(modes, matchWrap());
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout columns = new LinearLayout(this);
+        columns.setOrientation(LinearLayout.HORIZONTAL);
+        columns.setPadding(0, 6, 0, 8);
+
+        LinearLayout left = configColumn("Mode");
 
         int[] gearModes = {0, 4, 5, 6};
         String[] gearLabels = {"None", "4 speed", "5 speed", "6 speed"};
@@ -523,31 +668,79 @@ public final class MainActivity extends Activity {
                 dialog.dismiss();
                 showGearboxDialog();
             });
-            modes.addView(b, equalButtonParams());
+            left.addView(b, matchButtonParams());
         }
+        columns.addView(left, columnParams());
 
+        LinearLayout center = configColumn("Shift Logic");
+        int[] shiftStyles = {
+                EngineConfig.SHIFT_STYLE_ECO,
+                EngineConfig.SHIFT_STYLE_NORMAL,
+                EngineConfig.SHIFT_STYLE_SPORTS
+        };
+        String[] shiftStyleLabels = {"Eco", "Normal", "Sports"};
+        for (int i = 0; i < shiftStyles.length; i++) {
+            final int style = shiftStyles[i];
+            Button b = optionButton(shiftStyleLabels[i], snapshot.shiftStyle == style);
+            b.setOnClickListener(v -> {
+                EngineConfig.setShiftStyle(style);
+                EngineConfig.save(this);
+                dialog.dismiss();
+                showGearboxDialog();
+            });
+            center.addView(b, matchButtonParams());
+        }
+        center.addView(percentStepperRow("Shift RPM %", snapshot.shiftRpmPercent, 45, 100,
+                value -> {
+                    EngineConfig.setShiftRpmPercent(value);
+                    EngineConfig.save(this);
+                }), matchWrap());
+        CheckBox autoSpeeds = check("Automatic shift speeds", snapshot.autoShiftSpeeds);
+        autoSpeeds.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            EngineConfig.setAutoShiftSpeeds(isChecked);
+            EngineConfig.save(this);
+            dialog.dismiss();
+            showGearboxDialog();
+        });
+        center.addView(autoSpeeds, matchWrap());
+        columns.addView(center, columnParams());
+
+        LinearLayout right = configColumn("Shift Speeds");
         int shiftCount = snapshot.gearMode == 0 ? 0 : snapshot.gearMode;
         EditText[] shifts = new EditText[shiftCount];
         for (int i = 0; i < shifts.length; i++) {
             shifts[i] = edit(String.format(Locale.US, "%.0f", snapshot.shiftSpeeds[i]));
-            TextView rowLabel = label("Gear " + (i + 1) + " speed km/h", 13, MUTED);
-            panel.addView(rowLabel, matchWrap());
-            panel.addView(shifts[i], matchWrap());
+            shifts[i].setEnabled(!snapshot.autoShiftSpeeds);
+            TextView rowLabel = label((snapshot.autoShiftSpeeds ? "Auto gear " : "Gear ") + (i + 1) + " speed km/h", 13, MUTED);
+            right.addView(rowLabel, matchWrap());
+            right.addView(shifts[i], matchWrap());
         }
+        if (shiftCount == 0) {
+            TextView none = label("No shift speeds while gears are disabled.", 14, MUTED);
+            none.setGravity(Gravity.CENTER);
+            right.addView(none, matchWrap());
+        }
+        columns.addView(right, columnParams());
+        scroll.addView(columns);
+        panel.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                430));
 
         Button save = actionButton("Save");
         save.setOnClickListener(v -> {
-            for (int i = 0; i < shifts.length; i++) {
-                try {
-                    EngineConfig.setShiftSpeed(i, Float.parseFloat(shifts[i].getText().toString()));
-                } catch (NumberFormatException ignored) {
+            if (!snapshot.autoShiftSpeeds) {
+                for (int i = 0; i < shifts.length; i++) {
+                    try {
+                        EngineConfig.setShiftSpeed(i, Float.parseFloat(shifts[i].getText().toString()));
+                    } catch (NumberFormatException ignored) {
+                    }
                 }
             }
             EngineConfig.save(this);
             dialog.dismiss();
         });
         panel.addView(save, centeredButtonParams());
-        showDialog(dialog, panel, 820);
+        showDialog(dialog, panel, 1040);
     }
 
     private void showTurboDialog() {
@@ -562,6 +755,16 @@ public final class MainActivity extends Activity {
             EngineConfig.save(this);
         });
         panel.addView(turbo, matchWrap());
+
+        CheckBox flutter = check("Flutter on lift-off", snapshot.turboFlutter);
+        flutter.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            EngineConfig.setTurboFlutter(isChecked);
+            EngineConfig.save(this);
+        });
+        panel.addView(flutter, matchWrap());
+
+        // v0.1.63: Max boost PSI - higher spools later/harder, louder + longer flutter.
+        addSlider(panel, "Max boost PSI", snapshot.maxBoostPsi, 4, 30);
 
         int[] turboTypes = {
                 EngineConfig.TURBO_HAIR_DRYER,
@@ -612,6 +815,77 @@ public final class MainActivity extends Activity {
         showDialog(dialog, panel, 620);
     }
 
+    private void showDiagnosticsDialog() {
+        EngineConfig.load(this);
+        EngineConfig.Snapshot snapshot = EngineConfig.snapshot();
+        DiagnosticLogger.configure(this, snapshot.loggingEnabled, snapshot.verboseLogging);
+
+        final Dialog dialog = new Dialog(this);
+        LinearLayout panel = dialogPanel("DIAGNOSTICS + LOGS", "Writes MG4Zorst-diagnostic-log.txt to Downloads");
+
+        CheckBox logging = check("Logging enabled", snapshot.loggingEnabled);
+        CheckBox verbose = check("Verbose logging", snapshot.verboseLogging);
+        panel.addView(logging, matchWrap());
+        panel.addView(verbose, matchWrap());
+
+        TextView path = label("Downloads: " + DiagnosticLogger.downloadsPath(this), 13, MUTED);
+        path.setGravity(Gravity.CENTER);
+        panel.addView(path, matchWrap());
+
+        TextView status = label(SignalState.getTelemetryStatus() + "\n" + SignalState.getAudioDebugStatus(), 13, TEXT);
+        status.setPadding(14, 12, 14, 12);
+        status.setBackground(round(Color.rgb(12, 14, 18), 10, Color.rgb(54, 62, 72)));
+        panel.addView(status, matchWrap());
+
+        CompoundButton.OnCheckedChangeListener listener = (buttonView, isChecked) -> {
+            if (buttonView == logging && !isChecked) {
+                verbose.setChecked(false);
+            } else if (buttonView == verbose && isChecked && !logging.isChecked()) {
+                logging.setChecked(true);
+            }
+            EngineConfig.setLogging(logging.isChecked(), verbose.isChecked());
+            EngineConfig.save(this);
+            EngineConfig.Snapshot updated = EngineConfig.snapshot();
+            DiagnosticLogger.configure(this, updated.loggingEnabled, updated.verboseLogging);
+        };
+        logging.setOnCheckedChangeListener(listener);
+        verbose.setOnCheckedChangeListener(listener);
+
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setGravity(Gravity.CENTER);
+        panel.addView(buttons, matchWrap());
+
+        Button export = actionButton("Export Log");
+        export.setOnClickListener(v -> exportDiagnosticsLog());
+        buttons.addView(export, equalButtonParams());
+
+        Button clear = actionButton("Clear Log");
+        clear.setOnClickListener(v -> {
+            DiagnosticLogger.clear(this);
+            Toast.makeText(this, "Log cleared", Toast.LENGTH_SHORT).show();
+        });
+        buttons.addView(clear, equalButtonParams());
+
+        Button route = actionButton("Audio Route Test");
+        route.setOnClickListener(v -> showAudioRouteDialog());
+        panel.addView(route, centeredButtonParams());
+
+        Button close = actionButton("Close");
+        close.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(close, centeredButtonParams());
+        showDialog(dialog, panel, 760);
+    }
+
+    private void exportDiagnosticsLog() {
+        if (needsStoragePermission()) {
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_WRITE_STORAGE_FOR_LOG);
+            return;
+        }
+        File file = DiagnosticLogger.exportToDownloads(this);
+        Toast.makeText(this, "Log exported to " + file.getName(), Toast.LENGTH_LONG).show();
+    }
+
     private SeekBar addSlider(LinearLayout root, String name, int progress, int min, int max) {
         TextView value = label("", 14, TEXT);
         root.addView(value, matchWrap());
@@ -631,6 +905,14 @@ public final class MainActivity extends Activity {
                     if (!mManualMode) {
                         SignalState.setMasterVolume(actual / 100f);
                     }
+                }
+                if ("Turbo volume".equals(name)) {
+                    EngineConfig.setTurboVolume(actual);
+                    EngineConfig.save(MainActivity.this);
+                }
+                if ("Max boost PSI".equals(name)) {
+                    EngineConfig.setMaxBoostPsi(actual);
+                    EngineConfig.save(MainActivity.this);
                 }
                 if (mManualMode) pushTestSignal(false);
             }
@@ -710,6 +992,41 @@ public final class MainActivity extends Activity {
         mStatus.setText(mode);
         if (mTelemetry != null) {
             mTelemetry.setText(SignalState.getTelemetryStatus());
+        }
+        float rpm = SignalState.getAudioRpm();
+        int maxRpm = Math.max(3000, config.maxRpm);
+        if (mRpmGauge != null) {
+            mRpmGauge.setRpm(rpm, maxRpm);
+        }
+        if (mDigitalRpm != null) {
+            mDigitalRpm.setText(String.format(Locale.US, "%.0f RPM", rpm));
+        }
+        if (mDigitalGear != null) {
+            mDigitalGear.setText(displayGear(config));
+        }
+    }
+
+    private String displayGear(EngineConfig.Snapshot config) {
+        DriveSignal signal = SignalState.getSignal();
+        if (signal.gear == 1) {
+            return "P";
+        }
+        if (signal.gear == 2 || signal.gear == 3) {
+            return "R";
+        }
+        if (config.gearMode == 0) {
+            return "D";
+        }
+        return String.format(Locale.US, "%d", Math.max(1, Math.min(6, SignalState.getAudioGear())));
+    }
+
+    private void showGaugePage(boolean show) {
+        mShowingGaugePage = show;
+        if (mMainPage != null) {
+            mMainPage.setVisibility(show ? View.GONE : View.VISIBLE);
+        }
+        if (mGaugePage != null) {
+            mGaugePage.setVisibility(show ? View.VISIBLE : View.GONE);
         }
     }
 
@@ -826,6 +1143,86 @@ public final class MainActivity extends Activity {
         return wrap;
     }
 
+    private LinearLayout rpmStepperRow(String title, int initial, IntValueListener listener) {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(0, 8, 0, 2);
+
+        TextView titleView = label(title, 13, MUTED);
+        titleView.setGravity(Gravity.CENTER);
+        wrap.addView(titleView, matchWrap());
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+
+        TextView value = label(String.format(Locale.US, "%d", initial), 15, TEXT);
+        value.setGravity(Gravity.CENTER);
+        value.setBackground(round(Color.rgb(12, 14, 18), 10, Color.rgb(54, 62, 72)));
+
+        final int[] current = {initial};
+        Button minus = actionButton("-");
+        Button plus = actionButton("+");
+        minus.setOnClickListener(v -> {
+            current[0] = Math.max(3000, current[0] - 250);
+            value.setText(String.format(Locale.US, "%d", current[0]));
+            listener.onValue(current[0]);
+        });
+        plus.setOnClickListener(v -> {
+            current[0] = Math.min(12000, current[0] + 250);
+            value.setText(String.format(Locale.US, "%d", current[0]));
+            listener.onValue(current[0]);
+        });
+
+        row.addView(minus, smallStepperButtonParams());
+        LinearLayout.LayoutParams valueParams = new LinearLayout.LayoutParams(96, 52);
+        valueParams.setMargins(6, 4, 6, 4);
+        row.addView(value, valueParams);
+        row.addView(plus, smallStepperButtonParams());
+        wrap.addView(row, matchWrap());
+        return wrap;
+    }
+
+    private LinearLayout percentStepperRow(String title, int initial, int min, int max, IntValueListener listener) {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(0, 8, 0, 2);
+
+        TextView titleView = label(title, 13, MUTED);
+        titleView.setGravity(Gravity.CENTER);
+        wrap.addView(titleView, matchWrap());
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+
+        TextView value = label(String.format(Locale.US, "%d%%", initial), 15, TEXT);
+        value.setGravity(Gravity.CENTER);
+        value.setBackground(round(Color.rgb(12, 14, 18), 10, Color.rgb(54, 62, 72)));
+
+        final int[] current = {initial};
+        Button minus = actionButton("-");
+        Button plus = actionButton("+");
+        minus.setOnClickListener(v -> {
+            current[0] = Math.max(min, current[0] - 5);
+            value.setText(String.format(Locale.US, "%d%%", current[0]));
+            listener.onValue(current[0]);
+        });
+        plus.setOnClickListener(v -> {
+            current[0] = Math.min(max, current[0] + 5);
+            value.setText(String.format(Locale.US, "%d%%", current[0]));
+            listener.onValue(current[0]);
+        });
+
+        row.addView(minus, smallStepperButtonParams());
+        LinearLayout.LayoutParams valueParams = new LinearLayout.LayoutParams(86, 52);
+        valueParams.setMargins(6, 4, 6, 4);
+        row.addView(value, valueParams);
+        row.addView(plus, smallStepperButtonParams());
+        wrap.addView(row, matchWrap());
+        return wrap;
+    }
+
     private TextView label(String text, int sp, int color) {
         TextView view = new TextView(this);
         view.setText(text);
@@ -845,6 +1242,8 @@ public final class MainActivity extends Activity {
                 return "Pulse Only";
             case EngineConfig.SYNTH_RUMBLE_ONLY:
                 return "Rumble Only";
+            case EngineConfig.SYNTH_SAMPLED_V6:
+                return "Sampled V6";
             case EngineConfig.SYNTH_ENGINE:
             default:
                 return "Engine";
@@ -1156,6 +1555,12 @@ public final class MainActivity extends Activity {
             } else if (mPendingUpdate != null) {
                 showDownloadFallback(mPendingUpdate);
             }
+        } else if (requestCode == REQUEST_WRITE_STORAGE_FOR_LOG) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                exportDiagnosticsLog();
+            } else {
+                Toast.makeText(this, "Storage permission denied", Toast.LENGTH_LONG).show();
+            }
         }
     }
 
@@ -1245,6 +1650,145 @@ public final class MainActivity extends Activity {
             this.apkName = apkName;
             this.apkUrl = apkUrl;
             this.releaseNotes = releaseNotes;
+        }
+    }
+
+    private static final class RpmGaugeView extends View {
+        private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF mArc = new RectF();
+        private final android.graphics.Path mNeedlePath = new android.graphics.Path();
+        private float mTargetRpm;
+        private float mShownRpm;
+        private int mMaxRpm = 7000;
+        private long mLastFrameNs;
+
+        RpmGaugeView(Context context) {
+            super(context);
+        }
+
+        void setRpm(float rpm, int maxRpm) {
+            mTargetRpm = Math.max(0f, rpm);
+            mMaxRpm = Math.max(3000, maxRpm);
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            // Frame-time based needle smoothing: the needle glides toward the
+            // live RPM instead of jumping between polls.
+            long now = System.nanoTime();
+            float dt = mLastFrameNs > 0 ? Math.min(0.10f, (now - mLastFrameNs) / 1_000_000_000f) : 0.016f;
+            mLastFrameNs = now;
+            float k = 1f - (float) Math.exp(-dt / 0.075f);
+            mShownRpm += (mTargetRpm - mShownRpm) * k;
+
+            int width = getWidth();
+            int height = getHeight();
+            float size = Math.min(width, height) - 20f;
+            float cx = width / 2f;
+            float cy = height / 2f;
+            float radius = size / 2f;
+
+            // face
+            mPaint.setStyle(Paint.Style.FILL);
+            mPaint.setColor(PANEL);
+            canvas.drawCircle(cx, cy, radius, mPaint);
+            mPaint.setStyle(Paint.Style.STROKE);
+            mPaint.setStrokeWidth(4f);
+            mPaint.setColor(Color.rgb(52, 60, 70));
+            canvas.drawCircle(cx, cy, radius, mPaint);
+
+            float startAngle = 135f;
+            float sweepTotal = 270f;
+            int thousands = Math.max(3, Math.round(mMaxRpm / 1000f));
+            float redFrac = 0.86f;
+
+            // background track + red zone
+            float trackR = radius - 26f;
+            mArc.set(cx - trackR, cy - trackR, cx + trackR, cy + trackR);
+            mPaint.setStrokeWidth(16f);
+            mPaint.setStrokeCap(Paint.Cap.BUTT);
+            mPaint.setColor(Color.rgb(40, 46, 54));
+            canvas.drawArc(mArc, startAngle, sweepTotal, false, mPaint);
+            mPaint.setColor(Color.rgb(150, 44, 50));
+            canvas.drawArc(mArc, startAngle + sweepTotal * redFrac, sweepTotal * (1f - redFrac), false, mPaint);
+
+            // live arc
+            float frac = Math.min(1f, mShownRpm / mMaxRpm);
+            mPaint.setColor(frac >= redFrac ? Color.rgb(238, 84, 84) : ACCENT);
+            canvas.drawArc(mArc, startAngle, sweepTotal * frac, false, mPaint);
+
+            // ticks + numerals
+            mPaint.setStrokeCap(Paint.Cap.ROUND);
+            mPaint.setTextAlign(Paint.Align.CENTER);
+            for (int i = 0; i <= thousands * 2; i++) {
+                boolean major = (i % 2) == 0;
+                float f = i / (float) (thousands * 2);
+                float ang = (float) Math.toRadians(startAngle + sweepTotal * f);
+                float outer = radius - 38f;
+                float inner = outer - (major ? 20f : 10f);
+                mPaint.setStyle(Paint.Style.STROKE);
+                mPaint.setStrokeWidth(major ? 5f : 3f);
+                mPaint.setColor(f >= redFrac ? Color.rgb(238, 110, 110) : (major ? TEXT : MUTED));
+                canvas.drawLine(
+                        cx + (float) Math.cos(ang) * inner,
+                        cy + (float) Math.sin(ang) * inner,
+                        cx + (float) Math.cos(ang) * outer,
+                        cy + (float) Math.sin(ang) * outer,
+                        mPaint);
+                if (major) {
+                    int label = i / 2;
+                    float tr = inner - 24f;
+                    mPaint.setStyle(Paint.Style.FILL);
+                    mPaint.setStrokeWidth(0f);
+                    mPaint.setTextSize(26f);
+                    mPaint.setColor(f >= redFrac ? Color.rgb(238, 110, 110) : TEXT);
+                    canvas.drawText(String.valueOf(label),
+                            cx + (float) Math.cos(ang) * tr,
+                            cy + (float) Math.sin(ang) * tr + 9f,
+                            mPaint);
+                }
+            }
+
+            // needle (tapered)
+            float needleAng = (float) Math.toRadians(startAngle + sweepTotal * frac);
+            float nx = (float) Math.cos(needleAng);
+            float ny = (float) Math.sin(needleAng);
+            float px = -ny;
+            float py = nx;
+            float len = radius - 58f;
+            mNeedlePath.reset();
+            mNeedlePath.moveTo(cx + nx * len, cy + ny * len);
+            mNeedlePath.lineTo(cx - nx * 22f + px * 8f, cy - ny * 22f + py * 8f);
+            mNeedlePath.lineTo(cx - nx * 22f - px * 8f, cy - ny * 22f - py * 8f);
+            mNeedlePath.close();
+            mPaint.setStyle(Paint.Style.FILL);
+            mPaint.setColor(Color.rgb(238, 84, 84));
+            canvas.drawPath(mNeedlePath, mPaint);
+
+            // hub
+            mPaint.setColor(PANEL_2);
+            canvas.drawCircle(cx, cy, 18f, mPaint);
+            mPaint.setStyle(Paint.Style.STROKE);
+            mPaint.setStrokeWidth(3f);
+            mPaint.setColor(Color.rgb(64, 72, 82));
+            canvas.drawCircle(cx, cy, 18f, mPaint);
+
+            // digital readout
+            mPaint.setStyle(Paint.Style.FILL);
+            mPaint.setStrokeWidth(0f);
+            mPaint.setColor(TEXT);
+            mPaint.setTextSize(40f);
+            canvas.drawText(String.format(Locale.US, "%d", Math.round(mShownRpm / 10f) * 10),
+                    cx, cy + radius * 0.52f, mPaint);
+            mPaint.setTextSize(18f);
+            mPaint.setColor(MUTED);
+            canvas.drawText("RPM  (x1000 dial)", cx, cy + radius * 0.52f + 26f, mPaint);
+
+            if (Math.abs(mTargetRpm - mShownRpm) > 4f) {
+                invalidate();
+            }
         }
     }
 

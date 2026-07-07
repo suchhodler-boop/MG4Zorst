@@ -12,6 +12,9 @@ public final class SignalState {
     private static float sCharacter = 0.55f;
     private static int sAudioRoute = AUDIO_ROUTE_ALARM;
     private static String sTelemetryStatus = "Telemetry: waiting";
+    private static String sAudioDebugStatus = "Audio: waiting";
+    private static float sAudioRpm = 0f;
+    private static int sAudioGear = 1;
 
     private SignalState() {}
 
@@ -96,6 +99,37 @@ public final class SignalState {
     public static String getTelemetryStatus() {
         synchronized (LOCK) {
             return sTelemetryStatus;
+        }
+    }
+
+    public static void setAudioDebugStatus(String audioDebugStatus) {
+        synchronized (LOCK) {
+            sAudioDebugStatus = audioDebugStatus != null ? audioDebugStatus : "";
+        }
+    }
+
+    public static String getAudioDebugStatus() {
+        synchronized (LOCK) {
+            return sAudioDebugStatus;
+        }
+    }
+
+    public static void setAudioDebugValues(float rpm, int gear) {
+        synchronized (LOCK) {
+            sAudioRpm = rpm;
+            sAudioGear = gear;
+        }
+    }
+
+    public static float getAudioRpm() {
+        synchronized (LOCK) {
+            return sAudioRpm;
+        }
+    }
+
+    public static int getAudioGear() {
+        synchronized (LOCK) {
+            return sAudioGear;
         }
     }
 
