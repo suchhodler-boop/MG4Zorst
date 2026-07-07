@@ -10,9 +10,11 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 
 import com.mg4.zorst.R;
 import com.mg4.zorst.audio.ZorstAudioPlayer;
+import com.mg4.zorst.diagnostics.DiagnosticLogger;
 import com.mg4.zorst.telemetry.DriveSignal;
 import com.mg4.zorst.telemetry.EngineConfig;
 import com.mg4.zorst.telemetry.Mg4SignalProvider;
@@ -39,10 +41,14 @@ public final class ZorstService extends Service {
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private final Mg4SignalProvider mSignalProvider = new Mg4SignalProvider();
     private boolean mManualMode = false;
+    private boolean mScreenOff = false;
+    private long mLastVerboseLogMs = 0L;
     private final Runnable mPollRunnable = new Runnable() {
         @Override
         public void run() {
         EngineConfig.Snapshot config = EngineConfig.snapshot();
+        DiagnosticLogger.configure(ZorstService.this, config.loggingEnabled, config.verboseLogging);
+        updateScreenState();
         if (!mManualMode) {
             SignalState.setMasterVolume(config.carVolume);
         }
@@ -51,6 +57,7 @@ public final class ZorstService extends Service {
                 mSignalProvider.read(ZorstService.this);
                 applyAutoStart(config);
             }
+            logVerboseSnapshot(config);
             mHandler.postDelayed(this, 50);
         }
     };
@@ -58,7 +65,12 @@ public final class ZorstService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        final android.content.res.AssetManager assets = getAssets();
+        new Thread(() -> com.mg4.zorst.audio.SampleBank.load(assets), "MG4ZorstBank").start();
         EngineConfig.load(this);
+        EngineConfig.Snapshot config = EngineConfig.snapshot();
+        DiagnosticLogger.configure(this, config.loggingEnabled, config.verboseLogging);
+        DiagnosticLogger.log("service", "created");
         createNotificationChannel();
         mSignalProvider.init(this);
     }
@@ -67,6 +79,7 @@ public final class ZorstService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : ACTION_START;
         if (ACTION_STOP.equals(action)) {
+            DiagnosticLogger.log("service", "stop requested");
             mPlayer.stop();
             stopForeground(true);
             stopSelf();
@@ -80,6 +93,7 @@ public final class ZorstService extends Service {
         if (ACTION_START.equals(action) || ACTION_SIGNAL.equals(action) || ACTION_MONITOR.equals(action)) {
             startForeground(NOTIFICATION_ID, buildNotification());
             if (ACTION_START.equals(action) && !mPlayer.isRunning()) {
+                DiagnosticLogger.log("service", "start audio requested manual=" + mManualMode);
                 mPlayer.start();
             }
             mHandler.removeCallbacks(mPollRunnable);
@@ -91,6 +105,7 @@ public final class ZorstService extends Service {
     @Override
     public void onDestroy() {
         mHandler.removeCallbacks(mPollRunnable);
+        DiagnosticLogger.log("service", "destroyed");
         mPlayer.stop();
         super.onDestroy();
     }
@@ -102,6 +117,8 @@ public final class ZorstService extends Service {
 
     private void applyIntentSignal(Intent intent) {
         EngineConfig.load(this);
+        EngineConfig.Snapshot config = EngineConfig.snapshot();
+        DiagnosticLogger.configure(this, config.loggingEnabled, config.verboseLogging);
         if (intent.hasExtra(EXTRA_MASTER)) {
             SignalState.setMasterVolume(intent.getFloatExtra(EXTRA_MASTER, SignalState.getMasterVolume()));
         }
@@ -117,6 +134,12 @@ public final class ZorstService extends Service {
                     intent.getFloatExtra(EXTRA_REGEN, SignalState.getSignal().regen01),
                     intent.getFloatExtra(EXTRA_SPEED, SignalState.getSignal().speedKmh),
                     intent.getBooleanExtra(EXTRA_READY, true));
+            DriveSignal signal = SignalState.getSignal();
+            DiagnosticLogger.verbose("signal", "intent throttle=" + signal.throttle01
+                    + " regen=" + signal.regen01
+                    + " speed=" + signal.speedKmh
+                    + " ready=" + signal.ready
+                    + " manual=" + mManualMode);
         }
     }
 
@@ -124,15 +147,62 @@ public final class ZorstService extends Service {
         if (mManualMode) return;
         DriveSignal signal = SignalState.getSignal();
         if (config.autoStartDrive) {
-            if (signal.gear == 4 && signal.ready && !mPlayer.isRunning()) {
+            boolean inDriveOrReverse = signal.gear == 4 || signal.gear == 3 || signal.gear == 2;
+            if (inDriveOrReverse && signal.ready && !mScreenOff && !mPlayer.isRunning()) {
+                DiagnosticLogger.log("autostart", "drive start gear=" + signal.gear + " ready=" + signal.ready);
                 mPlayer.start();
             } else if (signal.gear == 1 && mPlayer.isRunning()) {
+                DiagnosticLogger.log("autostart", "park stop gear=" + signal.gear);
                 mPlayer.stop();
             }
             return;
         }
-        if (config.autoStartOn && signal.ready && !mPlayer.isRunning()) {
+        if (config.autoStartOn && signal.ready && !mScreenOff && !mPlayer.isRunning()) {
+            DiagnosticLogger.log("autostart", "ready start");
             mPlayer.start();
+        }
+    }
+
+    private void logVerboseSnapshot(EngineConfig.Snapshot config) {
+        long now = System.currentTimeMillis();
+        if (now - mLastVerboseLogMs < 1000L) {
+            return;
+        }
+        mLastVerboseLogMs = now;
+        DriveSignal signal = SignalState.getSignal();
+        DiagnosticLogger.verbose("snapshot", "running=" + mPlayer.isRunning()
+                + " manual=" + mManualMode
+                + " ready=" + signal.ready
+                + " throttle=" + signal.throttle01
+                + " regen=" + signal.regen01
+                + " speed=" + signal.speedKmh
+                + " gear=" + signal.gear
+                + " engine=" + config.engineLayout
+                + " gearMode=" + config.gearMode
+                + " volume=" + SignalState.getMasterVolume()
+                + " route=" + SignalState.getAudioRouteName()
+                + " " + SignalState.getAudioDebugStatus());
+    }
+
+    private void updateScreenState() {
+        // Screen off on the head unit = car locked / driver gone. Never let the
+        // engine audio keep rumbling in a parked, locked car. Polled every 50 ms
+        // so it is self-correcting even if a screen-off broadcast is missed.
+        boolean interactive = true;
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        if (pm != null) {
+            interactive = pm.isInteractive();
+        }
+        if (!interactive) {
+            if (!mScreenOff) {
+                DiagnosticLogger.log("autostop", "screen off -> stop audio");
+            }
+            mScreenOff = true;
+            if (mPlayer.isRunning()) {
+                mPlayer.stop();
+            }
+        } else {
+            mScreenOff = false;
         }
     }
 

@@ -6,6 +6,7 @@ import android.media.AudioManager;
 import android.media.AudioTrack;
 import android.os.Build;
 
+import com.mg4.zorst.diagnostics.DiagnosticLogger;
 import com.mg4.zorst.telemetry.SignalState;
 
 public final class ZorstAudioPlayer {
@@ -20,6 +21,7 @@ public final class ZorstAudioPlayer {
         synchronized (mLock) {
             if (mRunning) return;
             mRunning = true;
+            DiagnosticLogger.log("audio", "start requested");
             mThread = new Thread(this::runAudio, "MG4ZorstAudio");
             mThread.setPriority(Thread.MAX_PRIORITY);
             mThread.start();
@@ -30,6 +32,7 @@ public final class ZorstAudioPlayer {
         Thread thread;
         synchronized (mLock) {
             mRunning = false;
+            DiagnosticLogger.log("audio", "stop requested");
             thread = mThread;
             mThread = null;
         }
@@ -54,6 +57,9 @@ public final class ZorstAudioPlayer {
                 AudioFormat.CHANNEL_OUT_STEREO,
                 AudioFormat.ENCODING_PCM_16BIT);
         int bufferBytes = Math.max(minBytes, BUFFER_FRAMES * 2 * 2 * 4);
+        DiagnosticLogger.log("audio", "creating track route=" + SignalState.getAudioRouteName()
+                + " minBytes=" + minBytes
+                + " bufferBytes=" + bufferBytes);
 
         AudioTrack track;
         int route = SignalState.getAudioRoute();
@@ -79,6 +85,7 @@ public final class ZorstAudioPlayer {
         }
 
         if (track.getState() != AudioTrack.STATE_INITIALIZED) {
+            DiagnosticLogger.log("audio", "track failed state=" + track.getState());
             track.release();
             synchronized (mLock) {
                 mRunning = false;
@@ -91,6 +98,7 @@ public final class ZorstAudioPlayer {
         ZorstSynthEngine engine = new ZorstSynthEngine(SAMPLE_RATE);
         short[] buffer = new short[BUFFER_FRAMES * 2];
         track.play();
+        DiagnosticLogger.log("audio", "track playing sampleRate=" + SAMPLE_RATE);
         try {
             while (isRunning()) {
                 int samples = engine.render(buffer, BUFFER_FRAMES);
@@ -103,6 +111,7 @@ public final class ZorstAudioPlayer {
             } catch (Throwable ignored) {
             }
             track.release();
+            DiagnosticLogger.log("audio", "track released");
         }
     }
 
