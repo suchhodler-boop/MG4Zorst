@@ -56,8 +56,8 @@ import java.util.Locale;
 public final class MainActivity extends Activity {
     private static final int REQUEST_WRITE_STORAGE_FOR_UPDATE = 41;
     private static final int REQUEST_WRITE_STORAGE_FOR_LOG = 42;
-    private static final String CURRENT_VERSION = "0.1.62";
-    private static final String PUBLISHED_VERSION = "Published version: " + CURRENT_VERSION;
+    private static final String FALLBACK_VERSION = "0.1.66";
+    private static final String PUBLISHED_VERSION_PREFIX = "Published version: ";
     private static final String RELEASES_LATEST_URL = "https://api.github.com/repos/suchhodler-boop/MG4Zorst/releases/latest";
     private static final int BG = Color.rgb(10, 12, 15);
     private static final int PANEL = Color.rgb(22, 25, 31);
@@ -99,7 +99,7 @@ public final class MainActivity extends Activity {
         EngineConfig.load(this);
         EngineConfig.Snapshot config = EngineConfig.snapshot();
         DiagnosticLogger.configure(this, config.loggingEnabled, config.verboseLogging);
-        DiagnosticLogger.log("ui", "main created version=" + CURRENT_VERSION);
+        DiagnosticLogger.log("ui", "main created version=" + currentVersion());
         setContentView(buildShell());
         mHandler.postDelayed(() -> checkForUpdates(false), 900);
     }
@@ -175,7 +175,7 @@ public final class MainActivity extends Activity {
         updateParams.setMargins(32, 0, 0, 26);
         shell.addView(update, updateParams);
 
-        TextView version = label(PUBLISHED_VERSION, 16, TEXT);
+        TextView version = label(PUBLISHED_VERSION_PREFIX + currentVersion(), 16, TEXT);
         version.setGravity(Gravity.RIGHT);
         version.setShadowLayer(8f, 0f, 0f, 0xaa000000);
         FrameLayout.LayoutParams versionParams = new FrameLayout.LayoutParams(
@@ -1314,6 +1314,14 @@ public final class MainActivity extends Activity {
         return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
     }
 
+    private String currentVersion() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Throwable ignored) {
+            return FALLBACK_VERSION;
+        }
+    }
+
     private void checkForUpdates(final boolean manual) {
         if (manual) {
             Toast.makeText(this, "Checking for updates", Toast.LENGTH_SHORT).show();
@@ -1325,7 +1333,7 @@ public final class MainActivity extends Activity {
                     if (manual) showToast("No downloadable update found");
                     return;
                 }
-                if (compareVersions(info.version, CURRENT_VERSION) <= 0) {
+                if (compareVersions(info.version, currentVersion()) <= 0) {
                     if (manual) showToast("Already on latest version");
                     return;
                 }
