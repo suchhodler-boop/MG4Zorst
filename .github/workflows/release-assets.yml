@@ -26,18 +26,14 @@ jobs:
           $version = $tag.TrimStart("v", "V")
           $apk = "dist\MG4Zorst-$version-platform-signed.apk"
           $sha = "$apk.sha256"
-          $notes = @"
-          MG4Zorst $tag
-
-          Audio balance test release.
-
-          Notes:
-          - Rebalanced Engine mode so it uses more of the clean direct pulse layer heard in Pulse Only.
-          - Raised the clean rumble layer slightly after v0.1.21 made it almost disappear.
-          - Kept master volume at the safer reduced ceiling from v0.1.21 to avoid clipping at high slider values.
-          - Retains synth diagnostic modes: Engine, Clean Tone, No Noise, Pulse Only, and Rumble Only.
-          - Turbo is still rough and remains a later sound-design item.
-          "@
+          # Per-release notes: dist\release-notes.md is shipped alongside the APK
+          # for that version. Fall back to a generic line if it is missing.
+          $notesFile = "dist\release-notes.md"
+          if (Test-Path $notesFile) {
+            $notes = Get-Content $notesFile -Raw
+          } else {
+            $notes = "MG4Zorst $tag"
+          }
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release edit $tag --notes $notes --prerelease=false --latest
