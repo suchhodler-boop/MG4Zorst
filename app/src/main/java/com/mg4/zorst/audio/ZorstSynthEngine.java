@@ -521,14 +521,27 @@ public final class ZorstSynthEngine {
 
     private float gearRpm(EngineConfig.Snapshot config, int gear, float speed,
                           float idleRpm, float usablePeak) {
-        // Linear speed->RPM inside each virtual gear. The configured shift
-        // speed for a gear is the road speed where that gear reaches the
-        // usable peak, so shift landings fall out of the ratios naturally.
-        // The configured value is where the box visibly shifts at moderate
-        // pedal (~55% of the rev range). The true top of the gear sits
-        // beyond it, so full pedal stretches every gear further out.
+        // Linear speed->RPM inside each virtual gear, calibrated by the
+        // configured per-gear shift speed (unchanged): that speed is where the
+        // gear reaches the usable peak at moderate pedal (~55% of the range),
+        // so full pedal stretches every gear further out.
         float vmax = shiftSpeedForGear(config, gear) / 0.55f;
         float progress = clamp(speed / Math.max(5f, vmax), 0f, 1.15f);
+        // v0.1.67: progressive gear-band compression. In the old model every
+        // gear swept the whole idle->peak band, so under steady acceleration
+        // every upshift landed at the SAME rpm and the rev trace was a uniform
+        // saw-tooth ("too wavy - peak revs and upshifts all land in the same
+        // spot"). Real gearboxes have ratios that close up in the higher gears,
+        // so each successive upshift drops the revs LESS. Emulate that by
+        // lifting the FLOOR of each gear's usable band as the gear climbs:
+        // gear 1 still sweeps the full range from a standstill, but every
+        // higher gear starts - and therefore lands after an upshift -
+        // progressively higher, so the saw-tooth shrinks up the box instead of
+        // repeating identically. Peak (pre-shift) stays near the shift point as
+        // in a real car; only the drop shrinks.
+        int gearIndex = Math.max(0, gear - 1);
+        float bandFloor = Math.min(0.35f, 0.075f * gearIndex);
+        progress = bandFloor + (1f - bandFloor) * progress;
         return idleRpm + (usablePeak - idleRpm) * progress;
     }
 
