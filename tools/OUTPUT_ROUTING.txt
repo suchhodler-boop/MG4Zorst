@@ -1,0 +1,32 @@
+MG4Zorst output routing - v0.1.96
+================================
+UI: Diagnostics + Logs > Output device.
+Keep stream usage separate: Alarm/Assistance may work where Media is silent.
+Pair Bluetooth through head-unit settings, then choose the exposed output.
+No scanning, forced SCO, fader or global volume changes. No DSP changes.
+
+Preferences: mg4zorst_audio_output (type/address/name), never transient ID.
+Prefer exact address; otherwise require unique type/name. Missing/ambiguous
+devices request default and retain desired selection for reconnect.
+TYPE_TELEPHONY is a modem uplink, not a loudspeaker; exclude it from choices.
+setPreferredDevice acceptance does not confirm routing: getRoutedDevice does.
+The routing listener must be removed BEFORE AudioTrack.release, not posted
+after release. Android native routing APIs can crash on a released track.
+
+Tests (project root; JAVA_HOME = installed Android Studio JBR):
+  javac -d build/output-policy app/src/main/java/com/mg4/zorst/audio/OutputDevicePolicy.java tools/CheckOutputDevicePolicy.java
+  java -cp build/output-policy CheckOutputDevicePolicy
+  .\gradlew.bat assembleRelease --offline
+  .\tools\sign_release.ps1
+  .\tools\build_emulator_apk.ps1
+  .\tools\build_audio_instrumentation.ps1
+  adb -s emulator-5580 install -r build/emulator-port/emulator.apk
+  adb -s emulator-5580 install -r build/audio-instrumentation/test.apk
+  adb -s emulator-5580 shell am instrument -w -e routing true com.mg4.zorst.audiocheck/.AudioCheck
+Emulator variant removes shared system UID only. Never install it in the car.
+Bluetooth/rear-car-bus routing still requires physical head-unit testing.
+
+Final validation: policy tests PASS; Android live preference, missing-device
+fallback, default restore and playback restart PASS on final build. Popup
+visually checked at1920x720. Version0.1.96/code97/API28; platform v1 signature
+verified and zip alignment passes. No public release or Git push performed.

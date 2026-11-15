@@ -1,0 +1,25 @@
+MG4Control updater inspection - 2026-11-15
+=========================================
+Current main UpdateDialogManager downloads via DownloadManager to public
+Downloads, checks the signing certificate, opens ACTION_VIEW_DOWNLOADS, and
+shows manual installation instructions. It does not install the update.
+https://github.com/SliDeeN/MG4Control/blob/main/app/src/main/java/com/mg4/control/update/UpdateDialogManager.kt
+
+Historical ApkInstaller tried /system/bin/pm install -r --user 0 <path>, first
+from app external storage, then internal cache. It required both exit code 0
+and a Success response. It checked the signing certificate before attempting it.
+Comments report PackageInstaller and the standard install activity blocked on
+the tested AAOS environment; this is not proof all MG firmware behaves alike.
+https://github.com/SliDeeN/MG4Control/blob/0ca3256d2bc5a3d198ab9b523717a53ae8897001/app/src/main/java/com/mg4/control/update/ApkInstaller.kt
+
+The July security commit explicitly says ApkInstaller had no callers. The
+September cleanup deleted it. Do not present this as a working silent updater.
+https://github.com/SliDeeN/MG4Control/commit/0ca3256d2bc5a3d198ab9b523717a53ae8897001
+https://github.com/SliDeeN/MG4Control/commit/4e84eba7a61d43b990750660e521cbd7f4ca7c9f
+
+MG4Zorst is platform signed and shares android.uid.system, but does not declare
+INSTALL_PACKAGES. A self-update implementation needs permission checks, exact
+package/version/certificate checks, protected staging, bounded operation/logs,
+install-result handling and a head-unit test. Keep manual fallback available.
+No change to MG4Zorst's installation behaviour was requested or made during
+this source inspection.

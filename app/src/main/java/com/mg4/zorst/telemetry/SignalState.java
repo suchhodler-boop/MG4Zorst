@@ -8,11 +8,15 @@ public final class SignalState {
 
     private static final Object LOCK = new Object();
     private static DriveSignal sSignal = new DriveSignal(0f, 0f, 0f, true);
-    private static float sMasterVolume = 0.65f;
+    private static float sMasterVolume = 2f;
     private static float sCharacter = 0.55f;
-    private static int sAudioRoute = AUDIO_ROUTE_ALARM;
+    private static int sAudioRoute = AUDIO_ROUTE_ASSISTANCE;
     private static String sTelemetryStatus = "Telemetry: waiting";
     private static String sAudioDebugStatus = "Audio: waiting";
+    private static volatile String sAudioOutputStatus = "Playback stopped; no active output";
+
+    public static void setAudioOutputStatus(String status) { sAudioOutputStatus = status; }
+    public static String getAudioOutputStatus() { return sAudioOutputStatus; }
     private static float sAudioRpm = 0f;
     private static int sAudioGear = 1;
 
@@ -23,8 +27,13 @@ public final class SignalState {
     }
 
     public static void setSignal(float throttle01, float regen01, float speedKmh, boolean ready, int gear) {
+        setSignal(throttle01, regen01, speedKmh, ready, gear, -1, 0f);
+    }
+
+    public static void setSignal(float throttle01, float regen01, float speedKmh, boolean ready, int gear,
+                                 int driveMode, float powerSigned) {
         synchronized (LOCK) {
-            sSignal = new DriveSignal(throttle01, regen01, speedKmh, ready, gear);
+            sSignal = new DriveSignal(throttle01, regen01, speedKmh, ready, gear, driveMode, powerSigned);
         }
     }
 
@@ -36,7 +45,7 @@ public final class SignalState {
 
     public static void setMasterVolume(float masterVolume) {
         synchronized (LOCK) {
-            sMasterVolume = clamp01(masterVolume);
+            sMasterVolume = Float.isNaN(masterVolume) ? 0 : Math.max(0, Math.min(5, masterVolume));
         }
     }
 
@@ -130,6 +139,24 @@ public final class SignalState {
     public static int getAudioGear() {
         synchronized (LOCK) {
             return sAudioGear;
+        }
+    }
+
+    /** Human label for the car drive mode (PROP_DRIVE_MODE); unknown shows the raw code. */
+    public static String driveModeName(int driveMode) {
+        switch (driveMode) {
+            case 2:
+                return "eco";
+            case 3:
+                return "normal";
+            case 4:
+                return "sports";
+            case 6:
+                return "snow";
+            case 7:
+                return "custom unsupported";
+            default:
+                return "unknown (" + driveMode + ")";
         }
     }
 

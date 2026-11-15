@@ -10,12 +10,17 @@ public final class EngineConfig {
     public static final int ENGINE_STRAIGHT_4 = 1;
     public static final int ENGINE_FLAT_4 = 2;
     public static final int ENGINE_STRAIGHT_6 = 3;
-    public static final int ENGINE_V6 = 4;
+    public static final int ENGINE_V8_FLAT = 4;
     public static final int ENGINE_V8 = 5;
     public static final int ENGINE_V10 = 6;
     public static final int ENGINE_V12 = 7;
     public static final int ENGINE_ROTARY = 8;
-    public static final int ENGINE_COUNT = 9;
+    public static final int ENGINE_VOLVO_5 = 9;
+    public static final int ENGINE_V6 = 10;
+    public static final int ENGINE_TURBO_4 = 11;
+    public static final int ENGINE_COUNT = 12;
+    private static final String[] ENGINE_PROFILES = {"r3", "r4", "boxer", "r6", "v8flat", "v8", "v10", "v12", "13b", "volvo5", "v6", "r4t"};
+    private static final String[] ENGINE_NAMES = {"Inline 3", "Inline 4 Hot Hatch", "Flat 4 Boxer", "Inline 6", "V8 Flat-plane", "V8 Cross-plane", "V10", "V12", "Mazda 13B", "Volvo 2.5 Inline 5", "V6", "Turbo 4 Cyl"};
     public static final int TURBO_HAIR_DRYER = 0;
     public static final int TURBO_REALISTIC = 1;
     public static final int TURBO_FUTURISTIC = 2;
@@ -25,9 +30,11 @@ public final class EngineConfig {
     public static final int SYNTH_PULSE_ONLY = 3;
     public static final int SYNTH_RUMBLE_ONLY = 4;
     public static final int SYNTH_SAMPLED_V6 = 5;
+    public static final int SYNTH_HYBRID_V6 = 6;
     public static final int SHIFT_STYLE_ECO = 0;
     public static final int SHIFT_STYLE_NORMAL = 1;
     public static final int SHIFT_STYLE_SPORTS = 2;
+    public static final int SHIFT_STYLE_LIMITER = 3;
 
     private static int sEngineLayout = ENGINE_STRAIGHT_4;
     private static final boolean[] sSmooth = new boolean[ENGINE_COUNT];
@@ -46,12 +53,15 @@ public final class EngineConfig {
     private static final int[] sLimiterAdjust = new int[ENGINE_COUNT];
 
     private static boolean sTurbo = false;
+    private static boolean sTurbo4 = true;
     private static boolean sTurboFlutter = false;
     private static int sTurboVolume = 70;
     private static int sMaxBoostPsi = 12;
     private static int sTurboType = TURBO_HAIR_DRYER;
     private static int sSynthMode = SYNTH_ENGINE;
-    private static int sGearMode = 0;
+    private static int sGearMode = 6;
+    private static boolean sFollowDriveMode = true;
+    private static int sCabinPercent = 80;
     private static int sShiftStyle = SHIFT_STYLE_NORMAL;
     private static boolean sAutoShiftSpeeds = true;
     private static int sShiftRpmPercent = 88;
@@ -61,7 +71,7 @@ public final class EngineConfig {
     private static final float[][] sShiftSpeeds = new float[7][6];
     private static boolean sAutoStartOn = false;
     private static boolean sAutoStartDrive = false;
-    private static float sCarVolume = 0.65f;
+    private static float sCarVolume = 2f;
     private static boolean sLoggingEnabled = false;
     private static boolean sVerboseLogging = false;
 
@@ -76,7 +86,10 @@ public final class EngineConfig {
         synchronized (LOCK) {
             resetEngineDefaults();
             resetShiftDefaults();
-            sEngineLayout = clampEngineLayout(p.getInt("engine_layout", p.getInt("cylinders", 4) == 3 ? ENGINE_3_CYL : ENGINE_STRAIGHT_4));
+            int oldLayout = p.getInt("engine_layout", p.getInt("cylinders", 4) == 3 ? ENGINE_3_CYL : ENGINE_STRAIGHT_4);
+            // Old slot 4 was V6; do not silently reinterpret it as flat-plane V8.
+            int migrated = oldLayout == 4 ? ENGINE_STRAIGHT_6 : oldLayout == 8 ? ENGINE_STRAIGHT_4 : oldLayout;
+            sEngineLayout = clampEngineLayout(p.getInt("synth_engine_layout", migrated));
             boolean legacySmooth = p.getBoolean("smooth", true);
             boolean legacyLumpyCam = p.getBoolean("lumpy_cam", false);
             boolean legacyLumpyIdle = p.getBoolean("lumpy_idle", false);
@@ -84,8 +97,9 @@ public final class EngineConfig {
             int legacyFiring = p.getInt("firing_speed_adjust", 0);
             for (int i = 0; i < ENGINE_COUNT; i++) {
                 sSmooth[i] = p.getBoolean(key("smooth", i), legacySmooth);
-                sLumpyCam[i] = p.getBoolean(key("lumpy_cam", i), legacyLumpyCam);
-                sLumpyIdle[i] = p.getBoolean(key("lumpy_idle", i), legacyLumpyIdle);
+                sLumpyCam[i] = p.getBoolean(key("synth_lumpy_cam", i), false);
+                sLumpyIdle[i] = p.getBoolean(key("synth_lumpy_idle", i), false);
+                sSmooth[i] = !sLumpyCam[i];
                 sPitchAdjust[i] = clampAdjust(p.getInt(key("pitch_adjust", i), legacyPitch));
                 sFiringSpeedAdjust[i] = clampAdjust(p.getInt(key("firing_speed_adjust", i), legacyFiring));
                 sRumbleAdjust[i] = clampAdjust(p.getInt(key("rumble_adjust", i), 0));
@@ -94,17 +108,23 @@ public final class EngineConfig {
                 sIdleLopeAdjust[i] = clampAdjust(p.getInt(key("idle_lope_adjust", i), 0));
                 sRaspAdjust[i] = clampAdjust(p.getInt(key("rasp_adjust", i), 0));
                 sInertiaAdjust[i] = clampAdjust(p.getInt(key("inertia_adjust", i), 0));
-                sMaxRpm[i] = clampMaxRpm(p.getInt(key("max_rpm", i), defaultMaxRpm(i)));
+                // v0.1.92: the Max RPM knob was removed (0.1.88), so any persisted
+                // value is dead config that would freeze old ceilings and defeat the
+                // bank-matched limits. Always take the current bank-matched default.
+                sMaxRpm[i] = clampMaxRpm(p.getInt(key("synth_max_rpm", i), defaultMaxRpm(i)));
                 sOutputGainAdjust[i] = clampAdjust(p.getInt(key("output_gain_adjust", i), 0));
                 sLimiterAdjust[i] = clampAdjust(p.getInt(key("limiter_adjust", i), 0));
             }
             sTurbo = p.getBoolean("turbo", false);
+            sTurbo4 = p.getBoolean("turbo4_enabled", true);
             sTurboType = clampTurboType(p.getInt("turbo_type", TURBO_HAIR_DRYER));
             sTurboFlutter = p.getBoolean("turbo_flutter", false);
             sTurboVolume = clampPercent(p.getInt("turbo_volume_pct", 70), 0, 100);
             sMaxBoostPsi = clampPsi(p.getInt("turbo_psi", 12));
-            sSynthMode = clampSynthMode(p.getInt("synth_mode", SYNTH_ENGINE));
-            sGearMode = clampGearMode(p.getInt("gear_mode", 0));
+            sSynthMode = SYNTH_ENGINE;
+            sGearMode = 6;
+            sFollowDriveMode = p.getBoolean("synth_follow_drive", true);
+            sCabinPercent = clampPercent(p.getInt("synth_cabin", 80), 0, 100);
             sShiftStyle = clampShiftStyle(p.getInt("shift_style", SHIFT_STYLE_NORMAL));
             sAutoShiftSpeeds = p.getBoolean("auto_shift_speeds", true);
             sShiftRpmPercent = clampPercent(p.getInt("shift_rpm_percent", 88), 45, 100);
@@ -112,7 +132,7 @@ public final class EngineConfig {
             sEarlyShiftRangePercent = clampPercent(p.getInt("early_shift_range_percent", 70), 35, 100);
             sAutoStartOn = p.getBoolean("auto_start_on", false);
             sAutoStartDrive = p.getBoolean("auto_start_drive", false);
-            sCarVolume = p.getFloat("car_volume", 0.65f);
+            sCarVolume = Math.max(0, Math.min(5, p.getFloat("synth_volume", p.getFloat("car_volume", 0.65f) == 0 ? 0 : 2f)));
             sLoggingEnabled = p.getBoolean("logging_enabled", false);
             sVerboseLogging = p.getBoolean("verbose_logging", false);
             int[] gearModes = {4, 5, 6};
@@ -129,10 +149,13 @@ public final class EngineConfig {
         SharedPreferences.Editor e = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
         synchronized (LOCK) {
             e.putInt("engine_layout", sEngineLayout);
+            e.putInt("synth_engine_layout", sEngineLayout);
             for (int i = 0; i < ENGINE_COUNT; i++) {
                 e.putBoolean(key("smooth", i), sSmooth[i]);
                 e.putBoolean(key("lumpy_cam", i), sLumpyCam[i]);
                 e.putBoolean(key("lumpy_idle", i), sLumpyIdle[i]);
+                e.putBoolean(key("synth_lumpy_cam", i), sLumpyCam[i]);
+                e.putBoolean(key("synth_lumpy_idle", i), sLumpyIdle[i]);
                 e.putInt(key("pitch_adjust", i), sPitchAdjust[i]);
                 e.putInt(key("firing_speed_adjust", i), sFiringSpeedAdjust[i]);
                 e.putInt(key("rumble_adjust", i), sRumbleAdjust[i]);
@@ -142,10 +165,12 @@ public final class EngineConfig {
                 e.putInt(key("rasp_adjust", i), sRaspAdjust[i]);
                 e.putInt(key("inertia_adjust", i), sInertiaAdjust[i]);
                 e.putInt(key("max_rpm", i), sMaxRpm[i]);
+                e.putInt(key("synth_max_rpm", i), sMaxRpm[i]);
                 e.putInt(key("output_gain_adjust", i), sOutputGainAdjust[i]);
                 e.putInt(key("limiter_adjust", i), sLimiterAdjust[i]);
             }
             e.putBoolean("turbo", sTurbo);
+            e.putBoolean("turbo4_enabled", sTurbo4);
             e.putInt("turbo_type", sTurboType);
             e.putBoolean("turbo_flutter", sTurboFlutter);
             e.putInt("turbo_volume_pct", sTurboVolume);
@@ -160,6 +185,9 @@ public final class EngineConfig {
             e.putBoolean("auto_start_on", sAutoStartOn);
             e.putBoolean("auto_start_drive", sAutoStartDrive);
             e.putFloat("car_volume", sCarVolume);
+            e.putFloat("synth_volume", sCarVolume);
+            e.putInt("synth_cabin", sCabinPercent);
+            e.putBoolean("synth_follow_drive", sFollowDriveMode);
             e.putBoolean("logging_enabled", sLoggingEnabled);
             e.putBoolean("verbose_logging", sVerboseLogging);
             int[] gearModes = {4, 5, 6};
@@ -181,7 +209,7 @@ public final class EngineConfig {
                     sSmooth[engine],
                     sLumpyCam[engine],
                     sLumpyIdle[engine],
-                    sTurbo,
+                    engine == ENGINE_TURBO_4 ? sTurbo4 : sTurbo,
                     sTurboType,
                     sTurboFlutter,
                     sTurboVolume,
@@ -230,7 +258,8 @@ public final class EngineConfig {
 
     public static void setTurboEnabled(boolean turbo) {
         synchronized (LOCK) {
-            sTurbo = turbo;
+            if (sEngineLayout == ENGINE_TURBO_4) sTurbo4 = turbo;
+            else sTurbo = turbo;
         }
     }
 
@@ -369,7 +398,7 @@ public final class EngineConfig {
 
     public static void setCarVolume(float carVolume) {
         synchronized (LOCK) {
-            sCarVolume = clamp01(carVolume);
+            sCarVolume = Math.max(0, Math.min(5, carVolume));
         }
     }
 
@@ -381,6 +410,8 @@ public final class EngineConfig {
     }
 
     public static final class Snapshot {
+        public final int cabinPercent;
+        public final boolean followDriveMode;
         public final int engineLayout;
         public final int cylinders;
         public final boolean smooth;
@@ -423,6 +454,8 @@ public final class EngineConfig {
                  float[] shiftSpeeds, boolean autoStartOn, boolean autoStartDrive,
                  float carVolume, boolean loggingEnabled, boolean verboseLogging) {
             this.engineLayout = engineLayout;
+            this.cabinPercent = sCabinPercent;
+            this.followDriveMode = sFollowDriveMode;
             this.cylinders = cylinders;
             this.smooth = smooth;
             this.lumpyCam = lumpyCam;
@@ -587,28 +620,20 @@ public final class EngineConfig {
     }
 
     private static int defaultMaxRpm(int engineLayout) {
-        switch (engineLayout) {
-            case ENGINE_3_CYL:
-                return 6500;
-            case ENGINE_STRAIGHT_4:
-                return 7200;
-            case ENGINE_FLAT_4:
-                return 6800;
-            case ENGINE_STRAIGHT_6:
-                return 7000;
-            case ENGINE_V6:
-                return 6800;
-            case ENGINE_V8:
-                return 6200;
-            case ENGINE_V10:
-                return 8500;
-            case ENGINE_V12:
-                return 7800;
-            case ENGINE_ROTARY:
-                return 9000;
-            default:
-                return 7000;
-        }
+        if (engineLayout == ENGINE_TURBO_4) return 6500;
+        if (engineLayout == ENGINE_V6) return 7000;
+        return engineLayout == ENGINE_ROTARY ? 9000 : engineLayout == ENGINE_VOLVO_5 ? 7000 : 8000;
+    }
+
+    public static void setCabinPercent(int percent) { synchronized (LOCK) { sCabinPercent = clampPercent(percent, 0, 100); } }
+    public static void setFollowDriveMode(boolean enabled) { synchronized (LOCK) { sFollowDriveMode = enabled; } }
+
+    public static String engineProfileName(int engineLayout) {
+        return ENGINE_PROFILES[clampEngineLayout(engineLayout)];
+    }
+
+    public static String engineName(int engineLayout) {
+        return ENGINE_NAMES[clampEngineLayout(engineLayout)];
     }
 
     private static int clampPsi(int value) {
@@ -624,25 +649,25 @@ public final class EngineConfig {
     }
 
     private static int clampSynthMode(int value) {
-        if (value < SYNTH_ENGINE || value > SYNTH_SAMPLED_V6) {
+        if (value < SYNTH_ENGINE || value > SYNTH_RUMBLE_ONLY) {
             return SYNTH_ENGINE;
         }
         return value;
     }
 
     private static int clampShiftStyle(int value) {
-        if (value < SHIFT_STYLE_ECO || value > SHIFT_STYLE_SPORTS) {
+        if (value < SHIFT_STYLE_ECO || value > SHIFT_STYLE_LIMITER) {
             return SHIFT_STYLE_NORMAL;
         }
         return value;
     }
 
     private static int clampGearMode(int value) {
-        return value == 4 || value == 5 || value == 6 ? value : 0;
+        return 6;
     }
 
     private static int clampEngineLayout(int engineLayout) {
-        if (engineLayout < ENGINE_3_CYL || engineLayout > ENGINE_ROTARY) {
+        if (engineLayout < ENGINE_3_CYL || engineLayout >= ENGINE_COUNT) {
             return ENGINE_STRAIGHT_4;
         }
         return engineLayout;
@@ -658,6 +683,7 @@ public final class EngineConfig {
             case ENGINE_STRAIGHT_6:
             case ENGINE_V6:
                 return 6;
+            case ENGINE_V8_FLAT:
             case ENGINE_V8:
                 return 8;
             case ENGINE_V10:
@@ -666,6 +692,8 @@ public final class EngineConfig {
                 return 12;
             case ENGINE_ROTARY:
                 return 2;
+            case ENGINE_VOLVO_5:
+                return 5;
             default:
                 return 4;
         }

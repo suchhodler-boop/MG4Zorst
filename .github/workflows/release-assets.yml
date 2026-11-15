@@ -29,15 +29,13 @@ jobs:
           # Per-release notes: dist\release-notes.md is shipped alongside the APK
           # for that version. Fall back to a generic line if it is missing.
           $notesFile = "dist\release-notes.md"
-          if (Test-Path $notesFile) {
-            $notes = Get-Content $notesFile -Raw
-          } else {
-            $notes = "MG4Zorst $tag"
+          if (!(Test-Path $notesFile)) {
+            "MG4Zorst $tag" | Set-Content -Encoding utf8 $notesFile
           }
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release edit $tag --notes $notes --prerelease=false --latest
+            gh release edit $tag --notes-file $notesFile --prerelease=false --latest
             gh release upload $tag $apk $sha --clobber
           } else {
-            gh release create $tag $apk $sha --title "MG4Zorst $tag" --notes $notes --latest
+            gh release create $tag $apk $sha --title "MG4Zorst $tag" --notes-file $notesFile --latest
           }

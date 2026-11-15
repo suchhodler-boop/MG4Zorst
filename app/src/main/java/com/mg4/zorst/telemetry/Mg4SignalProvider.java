@@ -19,6 +19,7 @@ public final class Mg4SignalProvider {
     private static final int PROP_GEAR = 0x2140156e;
     private static final int PROP_SENSOR_DRIVE_EFFICIENCY = 0x2140159c;
     private static final int PROP_SENSOR_ACC_PEDAL_POS = 0x21601564;
+    private static final int PROP_DRIVE_MODE = 0x2140a17c;   // 2=Eco 3=Normal 4=Sport 6=Snow 7=Custom
     private static final long FRESH_MS = 1500L;
 
     private Object mCar;
@@ -27,6 +28,7 @@ public final class Mg4SignalProvider {
     private long mLastConnectAttemptMs;
     private long mLastSampleMs;
     private float mLastSpeedKmh;
+    private int mLatchedDriveMode = -1;   // drive mode is a latched state, not a fresh-expiring signal
     private boolean mCallbacksRegistered;
     private String mConnectionStatus = "not connected";
     private final ConcurrentHashMap<Integer, Number> mCallbackValues = new ConcurrentHashMap<>();
@@ -48,12 +50,24 @@ public final class Mg4SignalProvider {
         float rawPowerPercent = readFloat(PROP_SENSOR_DRIVE_EFFICIENCY);
         float rawGear = readFloat(PROP_GEAR);
         float rawEngineState = readFloat(PROP_ENGINE_STATE);
+        float rawDriveMode = readFloat(PROP_DRIVE_MODE);
 
         float speed = cleanFloat(rawSpeed, SignalState.getSignal().speedKmh);
         float accelDecel = cleanFloat(rawAccelDecel, 0f);
         int powerPercent = Math.round(cleanFloat(rawPowerPercent, 0f));
         int gear = Math.round(cleanFloat(rawGear, -1f));
         int engineState = Math.round(cleanFloat(rawEngineState, -1f));
+        // Drive mode is a LATCHED state (changes rarely, property reports on-change), so keep the
+        // last valid value instead of dropping to unknown(-1) between changes / on startup once
+        // the callback's 1.5 s freshness window lapses.
+        int rawMode = Math.round(cleanFloat(rawDriveMode, -1f));
+        if (rawMode >= 0) {
+            mLatchedDriveMode = rawMode;
+        }
+        int driveMode = mLatchedDriveMode;
+        // Full signed drivetrain power for the gearbox: negative = regen/deceleration,
+        // positive = drive load (hills/acceleration). The 0-1 regen below is derived from this.
+        float powerSigned = Math.max(-1f, Math.min(1f, cleanFloat(rawPowerPercent, 0f) / 100f));
 
         float pedal = clamp01(Math.max(0f, accelDecel) / 100f);
         boolean ready = engineState > 0 || gear > 0 || speed > 1f || pedal > 0.02f;
@@ -79,10 +93,11 @@ public final class Mg4SignalProvider {
             regen = Math.max(regen, decelLoad);
         }
 
-        DriveSignal signal = new DriveSignal(pedal, regen, speed, ready, gear);
-        SignalState.setSignal(signal.throttle01, signal.regen01, signal.speedKmh, signal.ready, signal.gear);
+        DriveSignal signal = new DriveSignal(pedal, regen, speed, ready, gear, driveMode, powerSigned);
+        SignalState.setSignal(signal.throttle01, signal.regen01, signal.speedKmh, signal.ready,
+                signal.gear, driveMode, powerSigned);
         SignalState.setTelemetryStatus(String.format(Locale.US,
-                "Telemetry: %s %s\nspeed %s  pedal %s  power %s  regen %.2f\ngear %s  eng %s  ready %s",
+                "Telemetry: %s %s\nspeed %s  pedal %s  power %s  regen %.2f\ngear %s  eng %s  mode %s  ready %s",
                 mConnectionStatus,
                 mCallbacksRegistered ? "cb" : "pull",
                 fmt(rawSpeed),
@@ -91,6 +106,7 @@ public final class Mg4SignalProvider {
                 regen,
                 fmt(rawGear),
                 fmt(rawEngineState),
+                fmt(rawDriveMode),
                 ready ? "yes" : "no"));
         return signal;
     }
@@ -253,7 +269,8 @@ public final class Mg4SignalProvider {
                     PROP_SENSOR_ACC_PEDAL_POS,
                     PROP_SENSOR_DRIVE_EFFICIENCY,
                     PROP_GEAR,
-                    PROP_ENGINE_STATE
+                    PROP_ENGINE_STATE,
+                    PROP_DRIVE_MODE
             };
             for (int prop : props) {
                 try {

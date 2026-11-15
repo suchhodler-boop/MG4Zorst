@@ -1,0 +1,30 @@
+MG4Dash updater inspection - 2026-11-15
+======================================
+This has a live installer call chain:
+UpdatePrompt Update button -> Updater.start -> download -> install.
+Download destination is getExternalFilesDir, falling back to filesDir.
+PackageInstaller session uses MODE_FULL_INSTALL and its own package name.
+setInstallLocation(INSTALL_LOCATION_INTERNAL_ONLY), then reflected installFlags
+OR 0x10 (INSTALL_INTERNAL) and 0x1000 (INSTALL_DONT_KILL_APP).
+The code describes INTERNAL as the equivalent of pm install -f and necessary
+for the car's internal-storage policy. This is stronger evidence than the
+obsolete MG4Control pm installer; physical MG4Zorst update still needs testing.
+
+Session writes base.apk, fsyncs, then commits through a broadcast PendingIntent.
+A non-exported Result receiver checks installation success before restarting.
+Restart uses an alarm 1.5 seconds later and terminates the old process.
+MY_PACKAGE_REPLACED also relaunches the app. Do not copy its old recompilation
+helper: the active result path explicitly stopped doing that after corruption.
+An AtomicBoolean prevents duplicate concurrent update/install operations.
+Car flavor uses android.uid.system; manifest requests INSTALL_PACKAGES.
+
+https://github.com/Skittle6938/MG4Dash/blob/HEAD/app/src/main/java/app/mg4dash/system/Updater.kt
+https://github.com/Skittle6938/MG4Dash/blob/HEAD/app/src/main/java/app/mg4dash/ui/UpdatePrompt.kt
+https://github.com/Skittle6938/MG4Dash/blob/HEAD/app/src/car/AndroidManifest.xml
+https://github.com/Skittle6938/MG4Dash/blob/HEAD/app/src/main/AndroidManifest.xml
+
+MG4Zorst next implementation should validate package ID, signing certificate,
+increasing version and expected download hash/size; stage in private storage;
+handle denied permission, pending user confirmation, failed installs and
+process replacement; stop audio during install and leave a manual fallback.
+This inspection does not change the updater shipped in 0.1.97.
