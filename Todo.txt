@@ -1,0 +1,431 @@
+MG4Zorst TODO / Lessons Learned
+===============================
+
+2026-11-15 - v0.1.97 instruments and complete interface refresh
+--------------------------------------------------------------
+- Added V6 and Turbo 4 Cyl; twelve profiles. Preserved existing slot IDs.
+- Turbo 4 has its own saved enabled flag (default true) and 6500 RPM limit.
+- Removed experimental labels; named profiles remain synthesized approximations.
+- Larger Classic twin gauges and Digital RPM/gear band + speed; saved style.
+- Entire interface refreshed; wide settings layouts, scrollable popups, close
+  control, direct Start/Stop and update/version footer only on the main screen.
+- Fixed RPM display update cadence and Neutral incorrectly showing Reverse.
+- Desktop source PCM/gearbox unchanged; new firing/headroom/default tests pass.
+- Android all12 engines idle/rev/lift/lumpy pass; completed run zero underruns.
+- Final real-activity screenshot/persistence tests pass at 1920x720 and
+  1920x768. Removed default dialog decor insets after inspecting clipped menus.
+- APK versionCode98/versionName0.1.97, min/target/compile28, v1 signature and
+  zip alignment verified. No WAV/RAW banks or native libraries in release.
+- In-car follow-up: new voices, UI readability and physical output routing.
+- MG4Control updater inspected: current main still downloads then opens Downloads.
+  Historical pm installer was unused and removed; no silent installer port made.
+  Details and source links: tools/MG4CONTROL_UPDATER.txt.
+- MG4Dash DOES have an active PackageInstaller updater with forced INTERNAL
+  install location/flag and INSTALL_PACKAGES/system UID. This is the useful
+  reference for a future one-tap updater. See tools/MG4DASH_UPDATER.txt.
+
+2026-10-20 - v0.1.96 output device diagnostics
+---------------------------------------------
+- Added Diagnostics + Logs > Output device: default, connected outputs,
+  live requested/actual route, test/stop, stream tests and Bluetooth settings.
+- Stream usage and physical device preference are separate. Media is silent
+  on the user's MG; keep Alarm/Assistance available, never force Media.
+- Do not alter global fader or system/music/radio volume. Car mode volume
+  continues to scale only this app's generated PCM.
+- Persist address/type, or unique name when no address is exposed. Never save
+  transient device IDs or guess between identical/ambiguous car buses.
+- Missing devices request system default; saved preference remains for reconnect.
+- setPreferredDevice acceptance is NOT proof of routing: show getRoutedDevice.
+- Car rear buses and Bluetooth source support require physical testing.
+- DSP, gain, gearbox and engine profiles unchanged from 0.1.95.
+- Checks passed: stable identity/reconnect/ambiguity policy; Android live output
+  selection, missing-device fallback, default restore and playback restart.
+- Removed native routing listener synchronously before track release; posting
+  cleanup after release caused a native crash in testing. Fixed and retested.
+- Excluded modem uplink TYPE_TELEPHONY (not a speaker). Tested popup at1920x720;
+  full popup scrolls as well as device list. API28/version/signature verified.
+
+2026-10-20 - v0.1.95 complete source gearbox/audio settings
+---------------------------------------------------------
+- User feedback: 0.1.94 still sounds quieter/worse than the reference app; MG4 gearbox
+  not as good. Found missed SOURCE SETTINGS, not just DSP differences:
+  original Normal gain200%, Sport300%, cabin80%, usage13; port capped100%,
+  cabin35%, defaultAlarm. Equal-input tests alone missed this practical mismatch.
+- Ported original LiveEngine/Predictor six-speed physics and source timing;
+  removed VirtualPowertrain from packaged code. New UI source shift modes only.
+- Exposed source gain0..500 with200default, cabinmix80 and per-engine maxRPM.
+- Default Assistance usage13,256-frame44100Hz writes,46ms buffer. No bus guesses.
+- Restored per-engine lumpy cam/idle using phase/firing variation, not layer gates.
+- Added experimental Volvo-style2.5 I5 and13B with different event/port models.
+- Source DSP checks now cover2x/3x gain,80%cabin. Source gearbox traces checked
+  across all4styles. Do NOT claim car quality solely from these unit tests.
+- TODO IN CAR: compare moderate-pedal/lift behaviour and actual loudness against
+  the reference app, then judge both experimental voices and lumpy settings.
+- Front/rear speaker output is still unconfirmed: read exported verbose output
+  bus / selected-device / underrun log before attempting car-specific routing.
+- Android final run: all10 idle/rev/lift/lumpy pass, Assistance usage13 confirmed,
+  zero recorded underruns. Engine/startup/gearbox screens inspected at1920x720.
+- Preserve0.1.94 artifact; no source WAV playback or old gear math reintroduced.
+
+2026-10-20 - v0.1.94 full procedural renderer
+----------------------------------------------------
+- Replaced the old synth/hybrid renderer for every selectable engine.
+- Engines: original Hot Hatch I4, Boxer4, I6, cross-plane V8, flat-plane V8,
+  V10, V12; added experimental 240-degree Inline3 profile.
+- Old Rotary/V6 voices and sample-bank/diagnostic synth selections removed
+  from playback/UI. Legacy sample files remain local references only; the APK
+  has no asset source directories and no audio samples.
+- Preserved original DSP filters, stereo mix, profile parameters, boost,
+  flutter and source nonlinear output at native 44100 Hz / 256-frame blocks.
+- Removed the previous second RPM smoothing stage and old gain/tone layers.
+- Park/Neutral free rev and falling RPM use source-style free fall, not the
+  old cascaded lag. Existing MG4 gearbox ratio/control code is separated.
+- PCM comparisons: all 7 source profiles x 4 induction modes identical to
+  the recovered source. Chunk continuity, ready mute, audible idle, Park
+  rev/lift and 4/5/6 speed desktop tests pass.
+- Android: all 8 engines pass idle/rev/lift with real AudioTrack. Emulator
+  test copy removes system shared UID only; CAR APK RETAINS platform UID.
+- Signed v1 with existing key, API 28. No GitHub push/release performed.
+- TO TEST IN CAR: steady mid-pedal loudness, regen overrun, gearbox shifts,
+  native 44.1 kHz route, sustained V12 performance, experimental 3-cylinder.
+- Do not equate matching DSP PCM with identical complete vehicle behaviour:
+  MG4's configurable powertrain/telemetry adapter is not the reference gearbox.
+- Entries below are historical; do not restore their sample or legacy synth paths.
+
+2026-10-19 - v0.1.93 Hothatch
+------------------------------------
+- Built on the existing local v0.1.92 code; entries below are historical.
+- Straight 4 now uses the actual procedural Hothatch renderer.
+- Realistic turbo uses the supplied app's compressor/boost path.
+- Preserved native DSP timing and verified output against the recovered source.
+- See tools/HOTHATCH_PORT.txt for source identity, commands and numerical checks.
+- Pending: listen on the head unit to Engine and Pulse Only; check idle, free-rev,
+  driving shifts, Realistic boost and lift. No connected device was available here.
+- Flutter remains the reference app's sound, with no claim that it is improved.
+
+Current baseline
+----------------
+- Reverted app code back to GitHub `origin/main`.
+- Current baseline commit: `ad73009` / v0.1.22 release-notes update.
+- Removed project-local experiment junk:
+  - native Android build cache
+  - native `cpp` source folder
+  - generated APK assets for engine banks/scripts
+  - EngineBank / EngineSim / NativeEngineSim Java trial classes
+  - Diagnostics trial package
+  - local engine-sim lab build folder
+- Kept this `Todo.txt` as the project memory file.
+- Kept shared/root research tools outside the repo for now, because they may still be useful references.
+
+Latest local build target
+-------------------------
+- v0.1.54 targets gearbox realism and dial smoothness after v0.1.53 feedback.
+- v0.1.54 feedback addressed:
+  - Gearbox was still landing in an unnatural rev range, generally too low.
+  - Eco/Normal/Sports did not make kickdown obvious enough.
+  - Automatic shift speeds felt too mathematical/even.
+  - Dial page worked but felt extremely laggy and unpolished.
+- v0.1.54 gearbox changes:
+  - Shifts are limited to one gear at a time.
+  - A short shift lockout was added so the virtual gearbox cannot instantly cascade through multiple gears.
+  - Gear ratio drops were tightened so upshifts land higher in the next gear.
+  - Post-shift landing RPM minimum was raised:
+    - Eco can still land lower, but no longer basement-low.
+    - Normal lands around a more believable mid-range.
+    - Sports lands higher and should feel more assertive.
+  - Kickdown thresholds were made more aggressive:
+    - Sports responds to smaller pedal requests.
+    - Normal should now kick down more noticeably.
+    - Eco remains calmer but still has a kickdown path.
+  - Pedal snap now makes kickdown more likely.
+- v0.1.54 automatic shift-speed changes:
+  - First gear is now deliberately shorter.
+  - The remaining gear ranges are less evenly spaced.
+  - Sports stretches generated speeds further than Normal.
+  - Eco shortens generated speeds slightly.
+- v0.1.54 dial page changes:
+  - Main status refresh is now faster.
+  - Dial page refreshes at roughly 60 ms instead of 250 ms.
+  - Added a simple `GEAR` label and redline arc to make the dial page less raw/debug-like.
+- v0.1.54 release build succeeded.
+- v0.1.54 platform signing succeeded with v1 signing only; v2/v3/v4 are false.
+- v0.1.54 APK contents confirmed no native `lib/` entries are packaged.
+- Signed APK: `app/build/outputs/apk/release/MG4Zorst-0.1.54-platform-signed.apk`
+- v0.1.54 needs car testing for:
+  - whether post-shift RPM now lands high enough
+  - whether Normal/Sports kickdown is actually noticeable
+  - whether the one-shift-at-a-time lockout feels more like a real automatic or too delayed
+  - whether automatic speed spacing now feels less artificial
+  - whether the dials page is smooth enough to be useful
+
+- v0.1.53 adds automatic shift speeds.
+- Gearbox screen now has an `Automatic shift speeds` checkbox.
+- Automatic shift speeds are enabled by default for this build.
+- When automatic is enabled:
+  - the right-column shift speed fields stay visible but are disabled
+  - displayed shift speeds are generated from gear count, Eco/Normal/Sports style, and `Shift RPM %`
+  - manual shift speed values are preserved underneath and return when automatic is unticked
+- Verbose audio debug now includes `speeds=auto` or `speeds=manual`.
+- v0.1.53 release build succeeded.
+- v0.1.53 platform signing succeeded with v1 signing only; v2/v3/v4 are false.
+- v0.1.53 APK contents confirmed no native `lib/` entries are packaged.
+- Signed APK: `app/build/outputs/apk/release/MG4Zorst-0.1.53-platform-signed.apk`
+- v0.1.53 needs car testing for:
+  - whether auto speeds make the gearbox settings feel less pointless/confusing
+  - whether Eco/Normal/Sports feel meaningfully different without manual speed tuning
+  - whether the generated speeds are too early or too late for each gear count
+
+- v0.1.52 implements the gearbox simplification and first Java synth gain-staging cleanup.
+- v0.1.52 UI changes:
+  - Gearbox screen now exposes simple `Shift Style` choices: Eco, Normal, Sports.
+  - Old user-facing `Early Shift Throttle %` and `Early Shift Range %` controls are hidden from the UI.
+  - Gearbox screen still exposes gear count, `Shift RPM %`, and per-mode shift speeds.
+  - Main screen has a visible `Dials` button.
+  - Activity-level swipe handling was added because root view swipes did not work reliably through child controls.
+  - Dial page gear display now shows `P`, `R`, `D`, or virtual gears `1` to `6`.
+- v0.1.52 gearbox behavior changes:
+  - Eco shifts earlier and resists low-throttle downshifts.
+  - Normal is the balanced default.
+  - Sports holds gears longer and is more willing to kick down.
+  - 4/5/6 speed modes now use internal ratio spacing so upshifts should land in a believable rev range instead of near idle.
+  - Kickdown is blocked immediately after an upshift to avoid gear hunting/oscillation.
+- v0.1.52 Java synth changes:
+  - Pulse events now use a smoother raised-cosine window instead of sharper pulse edges.
+  - Full engine mode is mixed as quieter controlled layers: pulse, exhaust resonance, low rumble/body, intake/air, combustion texture, and rasp.
+  - Hidden post-mix boost was removed; the final soft saturation/limiter is now the last gain-control stage.
+  - Turbo contribution is kept quieter in the engine mix so it should be less likely to dominate/clatter.
+- v0.1.52 release build succeeded.
+- v0.1.52 platform signing succeeded with v1 signing only; v2/v3/v4 are false.
+- v0.1.52 APK contents confirmed no native `lib/` entries are packaged.
+- Signed APK: `app/build/outputs/apk/release/MG4Zorst-0.1.52-platform-signed.apk`
+- v0.1.52 needs car testing for:
+  - whether the simpler Eco/Normal/Sports gearbox now makes sense in driveway/driving tests
+  - whether downshifts still happen too aggressively at low throttle
+  - whether the layered synth mix reduced scratching without making Engine mode too quiet
+  - whether the Dials screen opens via button and swipe on the Android 9 head unit
+
+- v0.1.47 starts from the v0.1.22/GitHub Java synth baseline.
+- Adds Diagnostics + Logs back into the app.
+- Adds a persistent Logging enabled toggle.
+- Adds a persistent Verbose logging toggle.
+- Writes `MG4Zorst-diagnostic-log.txt` to Downloads so it can be copied from the head unit.
+- Logs service start/stop, audio track setup, autostart events, and once-per-second verbose snapshots.
+- Verbose snapshots include pedal, regen, speed, gear, engine layout, gearbox mode, route, volume, and Java synth debug status.
+- Adds per-engine Inertia setting on the Engine Configuration page.
+- Inertia affects Java synth RPM rise/fall speed without changing gearbox logic.
+- v0.1.47 release build succeeded.
+- v0.1.47 platform signing succeeded with v1 signing only; v2/v3/v4 are false.
+- v0.1.47 manifest verified:
+  - package `com.mg4.zorst`
+  - versionCode `48`
+  - versionName `0.1.47`
+  - compile/target SDK 28
+- v0.1.47 APK contents confirmed no native `lib/` entries are packaged.
+- Signed APK: `app/build/outputs/apk/release/MG4Zorst-0.1.47-platform-signed.apk`
+- v0.1.48 fixes the first inertia implementation being too subtle to notice while free-revving in Park.
+- v0.1.48 changes inertia to use real RPM rise/fall time constants:
+  - negative values should rev up/down quickly
+  - positive values should feel heavier/slower
+  - `+10` should now be obvious in Park testing
+- v0.1.48 makes gearbox shift speeds independent between 4-speed, 5-speed, and 6-speed modes.
+- v0.1.48 keeps legacy/shared shift values as migration fallback, then saves new per-mode keys.
+- v0.1.48 release build succeeded.
+- v0.1.48 platform signing succeeded with v1 signing only; v2/v3/v4 are false.
+- v0.1.48 manifest verified:
+  - package `com.mg4.zorst`
+  - versionCode `49`
+  - versionName `0.1.48`
+  - compile/target SDK 28
+- v0.1.48 APK contents confirmed no native `lib/` entries are packaged.
+- Signed APK: `app/build/outputs/apk/release/MG4Zorst-0.1.48-platform-signed.apk`
+- v0.1.48 test result: inertia is working better and is noticeable.
+- v0.1.48 test result: lift-off with inertia can be slightly choppy, but acceptable for now and may feel better while driving.
+- v0.1.49 adds per-engine `Max RPM` on the Engine Configuration page.
+- `Max RPM` is a direct RPM value, stepped by 250 RPM.
+- `Max RPM` is saved independently for each engine layout.
+- The Java synth free-rev target and final RPM clamp now use the selected `Max RPM`.
+- Verbose audio debug now includes selected max RPM.
+- v0.1.49 release build succeeded.
+- v0.1.49 platform signing succeeded with v1 signing only; v2/v3/v4 are false.
+- v0.1.49 manifest verified:
+  - package `com.mg4.zorst`
+  - versionCode `50`
+  - versionName `0.1.49`
+  - compile/target SDK 28
+- v0.1.49 APK contents confirmed no native `lib/` entries are packaged.
+- Signed APK: `app/build/outputs/apk/release/MG4Zorst-0.1.49-platform-signed.apk`
+- v0.1.50 gearbox/RPM behavior build.
+- v0.1.50 findings before implementation:
+  - old gearbox RPM target was effectively `speed * fixed gear ratio`
+  - old gearbox did not know how much of the selected Max RPM should be used before shifting
+  - Max RPM exposed this because the shift behavior could change gears before the sound reached the intended rev range
+  - throttle was still acting too much like a volume multiplier in some layers instead of primarily changing load/character
+- v0.1.50 adds Gearbox settings:
+  - `Shift RPM %` default 88
+  - `Early Shift Throttle %` default 35
+  - `Early Shift Range %` default 70
+- `Shift RPM %` controls how much of the engine Max RPM is targeted by the end of a gear.
+- Strong throttle now holds shifts until the dedicated shift speed.
+- Light throttle at/below `Early Shift Throttle %` shifts at the configured `Early Shift Range %` of that gear.
+- Gear RPM target is now based on progress through the current gear speed range, not fixed speed/ratio guessing.
+- Verbose debug now logs shift RPM %, early shift throttle/range, and current gear.
+- v0.1.50 tweaks Flat 4 toward Subaru/boxer thump:
+  - more uneven firing offsets
+  - stronger alternating exhaust weights
+  - more low body/rumble scale
+  - reduced rasp/noise contribution
+- v0.1.50 reshapes loudness:
+  - reduces direct throttle volume boost in rumble/body layers
+  - adds gentle mid-load lift so middle throttle should not fall away as much
+  - keeps full-throttle boost more conservative to reduce clipping risk
+- v0.1.50 release build succeeded.
+- v0.1.50 platform signing succeeded with v1 signing only; v2/v3/v4 are false.
+- v0.1.50 manifest verified:
+  - package `com.mg4.zorst`
+  - versionCode `51`
+  - versionName `0.1.50`
+  - compile/target SDK 28
+- v0.1.50 APK contents confirmed no native `lib/` entries are packaged.
+- Signed APK: `app/build/outputs/apk/release/MG4Zorst-0.1.50-platform-signed.apk`
+- v0.1.51 targets gearbox polish, Flat 4 clipping, and a live dial page.
+- v0.1.51 UI changes:
+  - Gearbox dialog now matches the Engine Configuration style with three columns.
+  - Left column: gearbox mode.
+  - Centre column: shift logic percentages.
+  - Right column: shift speeds.
+  - Gearbox content is now inside a scroll view to stop shift-speed fields being clipped.
+  - Main screen supports swiping right to a dial page.
+  - Dial page shows RPM gauge, digital RPM, and digital gear.
+- v0.1.51 gearbox behavior changes:
+  - Adds internal virtual gear ratios for 4/5/6 speed modes.
+  - New gear RPM landing is calculated from ratio drop rather than falling to the bottom of the gear range.
+  - Full-throttle shifts should land mid/high rev range instead of near idle.
+  - Early shifts land lower than full-throttle shifts, but not at the lowest possible revs.
+  - Adds a small shift cut/bump so shifts are less smooth/repetitive.
+- v0.1.51 Flat 4 changes:
+  - Pulls back the v0.1.50 Flat 4 pulse/body scales to reduce clipping.
+  - Keeps some boxer thump with body weighting rather than excessive direct pulse gain.
+- Future gearbox goals:
+  - add gearbox whine
+  - add gearbox modes: Modern, Sport/DSG, Race/mechanical
+  - make shift sounds more mode-specific
+- v0.1.51 release build succeeded.
+- v0.1.51 platform signing succeeded with v1 signing only; v2/v3/v4 are false.
+- v0.1.51 manifest verified:
+  - package `com.mg4.zorst`
+  - versionCode `52`
+  - versionName `0.1.51`
+  - compile/target SDK 28
+- v0.1.51 APK contents confirmed no native `lib/` entries are packaged.
+- Signed APK: `app/build/outputs/apk/release/MG4Zorst-0.1.51-platform-signed.apk`
+- v0.1.51 test result:
+  - Gearbox layout is now good.
+  - Swipe right/left did not open the RPM/gear dial page at all.
+  - Gearbox settings are confusing and do not clearly map to the desired behavior.
+  - `Early Shift Range %` / `Early Shift Throttle %` are not intuitive enough and should probably be replaced with simpler user-facing controls.
+  - Downshifting is too aggressive/high for low throttle.
+  - Higher gears should be held longer under light/steady throttle.
+  - Some downshifts still land too low in the rev range.
+  - User is close to rolling back to v0.1.22 / canning the project if gearbox/audio behavior keeps drifting.
+- v0.1.52 replaced the confusing early-shift controls with Eco/Normal/Sports.
+- Remaining gearbox risk after v0.1.52:
+  - ratio spacing and downshift hysteresis may still need listening/drive tuning
+  - shift speeds may need better defaults once the user confirms which mode feels closest
+  - future gearbox modes can still add whine/DSG/race behavior, but only after the basic auto feel is stable
+
+Hard lessons
+------------
+- The Android head unit cannot keep up with a full live engine-sim port.
+- v0.1.43 render-ahead native engine-sim still hit roughly 4000 underruns in about 45 seconds.
+- The live native engine-sim path caused crackle/static because the renderer missed audio deadlines, not because the car speakers were bad.
+- Looping WAV banks recreate the exact DriverDort-style problem we were trying to avoid.
+- Generated WAV banks sounded okay in isolation, but loop stitching/clicking made them bad in the car.
+- WAV exports are useful as references, diagnostics, and A/B targets. They should not become the main runtime engine.
+- Changing the whole app output path/sample rate for native testing damaged the Java synth path.
+- Future experiments must not break the known Java synth route while testing another route.
+- Do not spend more builds trying to patch the failed native engine-sim live renderer or looping WAV-bank player.
+
+Current known issues
+--------------------
+- Java synth is the only sensible baseline again.
+- Java synth still is not good enough, but it is responsive and does not depend on heavy native rendering.
+- v0.1.49 test result: new Inertia works well for parked revving, but lift-off has a slight stepped/choppy decay.
+- v0.1.49 test result: Max RPM is useful because it lets each engine feel closer to its intended rev range.
+- v0.1.49 test result: Flat 4 needs more Subaru/boxer thump.
+- v0.1.49 test result: gearbox behavior regressed with Max RPM/Inertia:
+  - shifts are now too smooth/soft
+  - downshift feel is too muted
+  - RPM often does not climb high enough before a shift
+  - current gearbox logic is speed/ratio based and does not intentionally use a configurable portion of the rev range
+- v0.1.49 test result: loudness curve is uneven:
+  - idle can be loud enough
+  - full throttle can be loud enough
+  - mid throttle can be too quiet
+  - throttle-driven volume boosts should be reduced/re-shaped so pedal changes affect load/character more than raw loudness
+- The sound needs more quality from synthesis itself:
+  - cleaner cylinder pulses
+  - less synthetic fizz
+  - better body/exhaust tone without clipping
+  - healthier idle and lumpy modes
+  - better RPM inertia on throttle and lift-off
+- Turbo is still not a priority until the main engine tone is acceptable.
+- Gearbox behavior should remain intact while audio work happens.
+
+Recommended next direction
+--------------------------
+- Improve the Java synth rather than replacing it with native engine-sim or WAV loops.
+- Treat the current Java synth as a lightweight procedural engine model.
+- Focus on one engine family at a time and make it sound good before expanding.
+- Use the good PC WAV exports only as reference material:
+  - compare pitch envelope
+  - compare rev rise/fall timing
+  - compare pulse density and exhaust body
+  - do not loop them in the app
+
+Java synth improvement ideas
+----------------------------
+- Replace sharp pulse edges with band-limited pulse shapes to avoid scratchy digital edges.
+- Separate the sound into controlled layers:
+  - combustion pulse
+  - exhaust resonance
+  - low body/rumble
+  - intake/air noise
+  - optional rasp
+- Keep each layer quiet enough to avoid clipping before mixing.
+- Add proper gain staging:
+  - per-layer headroom
+  - master limiter at the end only
+  - no hidden volume boosts that distort at idle
+- Add engine inertia:
+  - target RPM follows speed/load
+  - actual RPM rises/falls with believable delay
+  - lift-off should decay smoothly, not oscillate
+- v0.1.47 starts this with a per-engine `Inertia` stepper:
+  - negative values = lighter/faster revving
+  - positive values = heavier/slower revving
+  - default 0 keeps the previous baseline feel
+- Make lumpy idle/cam affect timing and amplitude subtly, not by distorting the whole output.
+- Add per-engine tuning profiles, but keep the synthesis code shared.
+
+Do not do next
+--------------
+- Do not ship looping WAV banks as the main engine sound.
+- Do not re-enable live native engine-sim on the head unit.
+- Do not do another broad rewrite without a narrow audio target.
+- Do not bury the user in another build unless the change is clearly tied to one testable sound problem.
+
+Next listening checks
+---------------------
+- Test v0.1.52 in Test mode first:
+  - Engine mode versus Pulse Only volume difference
+  - any remaining scratch/clipping at idle
+  - whether lumpy idle/cam still stays clean
+  - whether Dials button opens RPM/gear page
+- Test v0.1.52 in car mode:
+  - Eco should upshift early on light throttle and avoid pointless downshifts
+  - Normal should feel least annoying for daily driving
+  - Sports should hold gears longer and kick down sooner
+  - Full throttle should use more of the selected Max RPM before shifting
+  - Low throttle lift-off should not oscillate gears or RPM
+- If v0.1.52 is too quiet in Engine mode, increase layer balance intentionally instead of adding a hidden master boost.
+- If v0.1.52 still scratches, isolate which layer is responsible using Synth Mode before touching global volume.

@@ -10,8 +10,8 @@ android {
         applicationId "com.mg4.zorst"
         minSdk 28
         targetSdk 28
-        versionCode 68
-        versionName "0.1.67"
+        versionCode 98
+        versionName "0.1.97"
     }
 
     buildTypes {
@@ -33,5 +33,13 @@ android {
 
     lint {
         disable 'ExpiredTargetSdkVersion'
+    }
+
+    // Keep experimental reference files on disk, but never ship or play sample banks.
+    sourceSets {
+        main {
+            assets.setSrcDirs([])
+            java.exclude '**/DenseSampleBank.java', '**/SampleBank.java', '**/HotHatchSynth.java', '**/VirtualPowertrain.java'
+        }
     }
 }

@@ -1,8 +1,13 @@
-MG4Zorst v0.1.67
+MG4Zorst v0.1.97
 
-Gearbox + version fix.
+- Full interface refresh: clear playback controls, icon-labelled settings, consistent typography, sliders and scrollable dialogs.
+- Two full-screen dashboard styles for MG4 1920x720 and 1920x768 displays. Classic has large speedometer/tachometer and a centre gear display; Digital places an RPM/gear band above the large speed readout.
+- Dashboard style is saved independently of engine selection. RPM display updates more frequently with smooth needle animation and redline colour.
+- Added V6 (six firing events and paired-bank exhaust) and Turbo 4 Cyl (dedicated exhaust profile, progressive boost enabled initially, 6500 RPM default).
+- Removed experimental labels from the engine selector. Existing profile IDs and settings retained.
+- Includes the previous local procedural audio/gearbox work: twelve synth voices, no WAV banks, lumpy options and per-engine maximum RPM.
+- Includes the output-device picker with requested/actual route diagnostics and saved reconnect preference.
+- Updates still download to Downloads for manual installation.
+- Existing platform key, v1 signature, Android 9/API28.
 
-- Gearbox: fixed the "wavy" rev trace under steady acceleration. Every gear used to sweep the whole idle-to-peak range, so under constant acceleration every upshift landed at the same rpm and the revs made an identical saw-tooth over and over. Higher gears now land progressively higher after each upshift (a shorter rev drop as the box climbs), like a real gearbox whose ratios close up in the higher gears, so the swing shrinks up the box instead of repeating.
-- All existing per-gear shift-speed and Eco/Normal/Sports tuning is unchanged; only the in-gear rev band was reshaped.
-- Version reporting fixed: this APK correctly reports 0.1.67. The previous v0.1.66 release accidentally shipped a 0.1.62 build because the v0.1.66 tag was placed on an old commit; this release is tagged on the current code.
-- Turbo and per-engine synth tone work is still in progress and comes next.
+Validation: desktop reference/audio/gearbox checks; all twelve engines pass Android idle/rev/lift/lumpy playback with zero underruns in the completed run; both MG4 dashboard sizes and settings screens inspected. In-car listening and physical Bluetooth/rear routing remain to be tested.

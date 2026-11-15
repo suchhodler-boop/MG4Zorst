@@ -65,8 +65,7 @@ public final class ZorstService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        final android.content.res.AssetManager assets = getAssets();
-        new Thread(() -> com.mg4.zorst.audio.SampleBank.load(assets), "MG4ZorstBank").start();
+        mPlayer.attach(getApplicationContext());   // v0.1.87: context for output-device routing
         EngineConfig.load(this);
         EngineConfig.Snapshot config = EngineConfig.snapshot();
         DiagnosticLogger.configure(this, config.loggingEnabled, config.verboseLogging);

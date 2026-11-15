@@ -1,43 +1,70 @@
-# MG4Zorst
+# MG4Zorst / MG4 Exhaust
 
-MG4Zorst is a clean-room MG4 sound synthesizer app. The first build uses a
-procedural `AudioTrack` engine instead of bundled WAV loops, so the sound can be
-tuned around throttle, regen, speed, and load without dealing with .wav files.
+A live engine-sound synthesizer for the MG4 head unit, targeting Android 9 / API 28.
 
-## Current Slice
+The first build uses a procedural AudioTrack engine instead of bundled WAV loops,
+so the sound can be tuned around throttle, regen, speed, and load without dealing
+with .wav files.
 
-- Android Java app with a foreground audio service.
-- Procedural synth engine: configurable engine layouts, filtered noise, exhaust
-  pulse, lumpy idle/cam modes, selectable turbo boost layer, sub body, and
-  output limiting.
-- Manual/test controls for throttle, speed, turbo test, gears, audio route, and
-  master volume.
-- Update checker downloads newer GitHub release APKs to the Downloads folder
-  for manual installation.
-- Split tuning menus for engine configuration, gearbox, and turbo settings.
-- Engine tuning is remembered per engine layout, including pitch, firing speed,
-  rumble, exhaust tone, pulse sharpness, idle lope, rasp, gain, and limiter.
-- Gearbox supports no gears, 4 speed, 5 speed, and 6 speed modes.
-- Platform-key signing helper for MG4 installation.
+## Version 0.1.97
 
-## Current Status
+- Refreshed main controls, settings, test panels, diagnostics and output selection.
+- Full-screen Classic and Digital instruments, designed for 1920 x 720 and 1920 x 768.
+- Classic: large speedometer and tachometer, centre gear, throttle and drive mode.
+- Digital: RPM and gear band above the large speed readout.
+- Dashboard style is remembered independently of the engine.
+- Twelve procedural voices, including the new V6 and Turbo 4 Cyl.
+- Turbo 4 starts with boost enabled and a 6500 RPM limit; its turbo toggle is saved separately.
+- No experimental labels in the engine selector. Existing engine IDs/settings are preserved.
 
-Turbo mode is currently very rough and is the main sound item being worked on.
-The engine synthesis and control flow are usable for testing, but the turbo
-boost sound does not yet sound realistic.
+![Classic instruments](docs/screenshots/classic.png)
+![Digital instruments](docs/screenshots/digital.png)
+![Main controls](docs/screenshots/main.png)
+
+## Engines And Audio
+
+Inline 3, Inline 4 Hot Hatch, Turbo 4 Cyl, Flat 4 Boxer, Inline 6, V6,
+Volvo 2.5 Inline 5, V8 flat-plane, V8 cross-plane, V10, V12 and Mazda 13B.
+
+The procedural renderer and six-speed powertrain live in the `audio/engine` package. The V6 has six evenly spaced firing events and separate
+bank exhaust paths. Turbo 4 has its own exhaust profile and uses the existing
+progressive boost renderer. These are synthetic profiles, not recordings or
+claims of exact reproductions of a particular production engine.
+
+Per-engine lumpy cam, lumpy idle and maximum RPM are retained. Source gain is
+0-500%, with a 200% default; cabin mix defaults to 80%. The gearbox offers Early,
+Normal, Sport and Hold to limiter, with an option to follow the car drive mode.
+
+Diagnostics > Output device selects a preferred exposed output independently of
+the stream. Requested and actual routing are displayed separately. A missing
+device requests system default while retaining its saved preference. Bluetooth
+and rear-speaker routing depend on the head unit. App volume does not set global
+music/radio volume or fader.
+
+## Updates And Logs
+
+The app checks GitHub releases, displays release notes and downloads the APK to
+Downloads for manual installation. Silent installation is not implemented.
+Diagnostics can export standard or verbose logs to Downloads.
 
 ## Build
+
+Use the Android SDK with platform 28 and a compatible JDK:
 
 ```powershell
 .\gradlew.bat assembleRelease
 .\tools\sign_release.ps1
 ```
 
-Signed APK output:
+Output: `app/build/outputs/apk/release/MG4Zorst-0.1.97-platform-signed.apk`.
+The release uses the existing platform key and v1 signing for the MG head unit.
+The APK does not package engine WAV/RAW banks or a native engine-sim core.
 
-```text
-app\build\outputs\apk\release\MG4Zorst-0.1.22-platform-signed.apk
-```
+## Verification And Provenance
 
-The included platform signing keys are generic Android platform keys used for
-MG4 installation testing.
+Desktop checks cover original-reference PCM, firing schedules, boost defaults,
+headroom, all profiles' idle/rev/lift and source gearbox behaviour.
+Android tests cover playback, routing, persistence and dashboard screenshots.
+Emulator success is not a guarantee of head-unit sound quality or routing.
+
+See `tools/OUTPUT_ROUTING.txt` for routing tests, and `Todo.txt` for project history.

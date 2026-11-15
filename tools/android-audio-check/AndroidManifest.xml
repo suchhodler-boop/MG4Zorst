@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.mg4.zorst.audiocheck">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="28" />
+    <instrumentation android:name=".AudioCheck" android:targetPackage="com.mg4.zorst" android:label="Audio engine check" />
+    <instrumentation android:name=".DashboardCheck" android:targetPackage="com.mg4.zorst" android:label="Dashboard check" />
+    <application android:label="Audio engine check" />
+</manifest>
