@@ -6,6 +6,16 @@ The first build uses a procedural AudioTrack engine instead of bundled WAV loops
 so the sound can be tuned around throttle, regen, speed, and load without dealing
 with .wav files.
 
+## Compatibility
+
+Support is confirmed for:
+
+- SWI69
+- SWI165
+
+Expected to work on all other MG4 models, but compatibility beyond SWI69 and
+SWI165 has not yet been confirmed.
+
 ## Version 0.1.97
 
 - Refreshed main controls, settings, test panels, diagnostics and output selection.
