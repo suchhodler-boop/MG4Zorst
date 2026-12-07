@@ -16,6 +16,17 @@ Support is confirmed for:
 Expected to work on all other MG4 models, but compatibility beyond SWI69 and
 SWI165 has not yet been confirmed.
 
+## Version 0.1.100
+
+- Gearbox shift sounds are standard, with no on/off setting. Their character
+  follows Eco, Normal and Sports; the existing gearbox ratios and timing are unchanged.
+- Cabin mix is fixed at 100%. The slider and stored adjustment have been removed;
+  car-mode, manual-test and turbo volume controls remain available.
+- Audio route and output-test controls are hidden by default. Tap the app icon
+  in the top-left corner ten times to restore them; ten more taps hide them again.
+  This choice is remembered. Normal manual testing and log export remain available.
+- The private Media-routing investigation is not included in this release.
+
 ## Version 0.1.97
 
 - Refreshed main controls, settings, test panels, diagnostics and output selection.
@@ -42,7 +53,7 @@ progressive boost renderer. These are synthetic profiles, not recordings or
 claims of exact reproductions of a particular production engine.
 
 Per-engine lumpy cam, lumpy idle and maximum RPM are retained. Source gain is
-0-500%, with a 200% default; cabin mix defaults to 80%. The gearbox offers Early,
+0-500%, with a 200% default; cabin mix is fixed at 100%. The gearbox offers Early,
 Normal, Sport and Hold to limiter, with an option to follow the car drive mode.
 
 Diagnostics > Output device selects a preferred exposed output independently of
@@ -66,7 +77,7 @@ Use the Android SDK with platform 28 and a compatible JDK:
 .\tools\sign_release.ps1
 ```
 
-Output: `app/build/outputs/apk/release/MG4Zorst-0.1.97-platform-signed.apk`.
+Output: `app/build/outputs/apk/release/MG4Zorst-0.1.100-platform-signed.apk`.
 The release uses the existing platform key and v1 signing for the MG head unit.
 The APK does not package engine WAV/RAW banks or a native engine-sim core.
 

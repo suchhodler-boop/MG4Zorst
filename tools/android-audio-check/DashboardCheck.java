@@ -61,7 +61,7 @@ public final class DashboardCheck extends Instrumentation {
             Thread.sleep(300);
             capture(activity,"main");
             for(String method : new String[]{"showEngineConfigDialog","showGearboxDialog","showTurboDialog",
-                    "showStartupDialog","showTestDialog","showDiagnosticsDialog","showAudioOutputDialog","showAudioRouteDialog"}) {
+                    "showStartupDialog","showTestDialog","showDiagnosticsDialog","showAudioOutputDialog"}) {
                 runOnMainSync(()->{
                     try { java.lang.reflect.Method open=activity.getClass().getDeclaredMethod(method);open.setAccessible(true);open.invoke(activity); }
                     catch(Exception ex){throw new RuntimeException(ex);}

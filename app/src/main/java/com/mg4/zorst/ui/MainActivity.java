@@ -29,6 +29,7 @@ import android.widget.CheckBox;
 import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -57,7 +58,7 @@ import java.util.Locale;
 public final class MainActivity extends Activity {
     private static final int REQUEST_WRITE_STORAGE_FOR_UPDATE = 41;
     private static final int REQUEST_WRITE_STORAGE_FOR_LOG = 42;
-    private static final String FALLBACK_VERSION = "0.1.97";
+    private static final String FALLBACK_VERSION = "0.1.100";
     private static final String PUBLISHED_VERSION_PREFIX = "Published version: ";
     private static final String RELEASES_LATEST_URL = "https://api.github.com/repos/suchhodler-boop/MG4Zorst/releases/latest";
     private static final int BG = Color.rgb(10, 12, 15);
@@ -83,6 +84,8 @@ public final class MainActivity extends Activity {
     private boolean mShowingGaugePage;
     private float mTouchDownX;
     private float mTouchDownY;
+    private int mDiagnosticTaps;
+    private long mLastDiagnosticTap;
 
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private final Runnable mStatusTick = new Runnable() {
@@ -180,6 +183,14 @@ public final class MainActivity extends Activity {
         root.setBackgroundColor(BG);
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(com.mg4.zorst.R.drawable.ic_launcher);
+        icon.setContentDescription("MG4Zorst icon");
+        icon.setTooltipText("MG4Zorst");
+        icon.setOnClickListener(v -> onDiagnosticIconTap());
+        LinearLayout.LayoutParams iconLayout = new LinearLayout.LayoutParams(52, 52);
+        iconLayout.rightMargin = 18;
+        header.addView(icon, iconLayout);
         TextView brand = label("MG4 EXHAUST", 30, TEXT);
         brand.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
         header.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
@@ -298,6 +309,24 @@ public final class MainActivity extends Activity {
         digital.setTextColor(style == 1 ? BG : TEXT);
     }
 
+    private boolean audioDiagnosticsEnabled() {
+        return getSharedPreferences("developer_tools", MODE_PRIVATE)
+                .getBoolean("audio_diagnostics", false);
+    }
+
+    private void onDiagnosticIconTap() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - mLastDiagnosticTap > 3000) mDiagnosticTaps = 0;
+        mLastDiagnosticTap = now;
+        if (++mDiagnosticTaps < 10) return;
+        mDiagnosticTaps = 0;
+        boolean enabled = !audioDiagnosticsEnabled();
+        getSharedPreferences("developer_tools", MODE_PRIVATE).edit()
+                .putBoolean("audio_diagnostics", enabled).apply();
+        Toast.makeText(this, enabled ? "Audio diagnostics enabled" : "Audio diagnostics hidden",
+                Toast.LENGTH_SHORT).show();
+    }
+
     private void showStartupDialog() {
         EngineConfig.load(this);
         final Dialog dialog = new Dialog(this);
@@ -336,7 +365,6 @@ public final class MainActivity extends Activity {
 
         EngineConfig.Snapshot config = EngineConfig.snapshot();
         SeekBar carVolume = addSlider(levels, "Car mode volume", Math.round(config.carVolume * 100f), 0, 500);
-        addSlider(levels, "Cabin mix", config.cabinPercent, 0, 100);
         SeekBar turboVolume = addSlider(levels, "Turbo volume", config.turboVolume, 0, 100);
         CheckBox autoOn = check("Auto start on", config.autoStartOn);
         CheckBox autoDrive = check("Auto start drive", config.autoStartDrive);
@@ -415,14 +443,11 @@ public final class MainActivity extends Activity {
         });
         buttons.addView(stop, equalButtonParams());
 
-        LinearLayout routeRow = new LinearLayout(this);
-        routeRow.setOrientation(LinearLayout.HORIZONTAL);
-        routeRow.setGravity(Gravity.CENTER);
-        controls.addView(routeRow, matchWrap());
-
-        Button synthMode = actionButton("Audio route test");
-        synthMode.setOnClickListener(v -> showAudioRouteDialog());
-        routeRow.addView(synthMode, centeredButtonParams());
+        if (audioDiagnosticsEnabled()) {
+            Button route = actionButton("Audio route test");
+            route.setOnClickListener(v -> showAudioRouteDialog());
+            controls.addView(route, centeredButtonParams());
+        }
 
         showDialog(dialog, panel, 1200);
     }
@@ -457,6 +482,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showAudioRouteDialog() {
+        if (!audioDiagnosticsEnabled()) return;
         final Dialog dialog = new Dialog(this);
         LinearLayout panel = dialogPanel("AUDIO ROUTE", "Route test uses fixed 100% volume");
 
@@ -485,6 +511,7 @@ public final class MainActivity extends Activity {
     }
 
     private void runAudioRouteTest(int route) {
+        if (!audioDiagnosticsEnabled()) return;
         SignalState.setAudioRoute(route);
         SignalState.setMasterVolume(1f);
         if (mMaster != null) {
@@ -731,9 +758,11 @@ public final class MainActivity extends Activity {
         });
         buttons.addView(clear, equalButtonParams());
 
-        Button route = actionButton("Audio Route Test");
-        route.setOnClickListener(v -> showAudioRouteDialog());
-        panel.addView(route, centeredButtonParams());
+        if (audioDiagnosticsEnabled()) {
+            Button route = actionButton("Audio Route Test");
+            route.setOnClickListener(v -> showAudioRouteDialog());
+            panel.addView(route, centeredButtonParams());
+        }
 
         Button output = actionButton("Output device");
         output.setOnClickListener(v -> showAudioOutputDialog());
@@ -811,10 +840,12 @@ public final class MainActivity extends Activity {
         });
         actions.addView(stop, equalButtonParams());
         panel.addView(actions, matchWrap());
+        actions.setVisibility(audioDiagnosticsEnabled() ? View.VISIBLE : View.GONE);
         LinearLayout tools = new LinearLayout(this);
         Button streams = actionButton("Stream test");
         streams.setOnClickListener(v -> showAudioRouteDialog());
         tools.addView(streams, equalButtonParams());
+        streams.setVisibility(audioDiagnosticsEnabled() ? View.VISIBLE : View.GONE);
         Button bluetooth = actionButton("Bluetooth settings");
         bluetooth.setOnClickListener(v -> {
             try { startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); }
@@ -872,10 +903,6 @@ public final class MainActivity extends Activity {
                 }
                 if ("Turbo volume".equals(name)) {
                     EngineConfig.setTurboVolume(actual);
-                    EngineConfig.save(MainActivity.this);
-                }
-                if ("Cabin mix".equals(name)) {
-                    EngineConfig.setCabinPercent(actual);
                     EngineConfig.save(MainActivity.this);
                 }
                 if ("Max boost PSI".equals(name)) {
