@@ -10,8 +10,8 @@ android {
         applicationId "com.mg4.zorst"
         minSdk 28
         targetSdk 28
-        versionCode 98
-        versionName "0.1.97"
+        versionCode 102
+        versionName "0.1.100"
     }
 
     buildTypes {
@@ -39,7 +39,7 @@ android {
     sourceSets {
         main {
             assets.setSrcDirs([])
-            java.exclude '**/DenseSampleBank.java', '**/SampleBank.java', '**/HotHatchSynth.java', '**/VirtualPowertrain.java'
+            java.exclude '**/DenseSampleBank.java', '**/SampleBank.java', '**/HotHatchSynth.java', '**/SoundSimTurbo.java', '**/SoundSimFilter.java', '**/VirtualPowertrain.java'
         }
     }
 }

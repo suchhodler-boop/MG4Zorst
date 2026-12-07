@@ -61,7 +61,6 @@ public final class EngineConfig {
     private static int sSynthMode = SYNTH_ENGINE;
     private static int sGearMode = 6;
     private static boolean sFollowDriveMode = true;
-    private static int sCabinPercent = 80;
     private static int sShiftStyle = SHIFT_STYLE_NORMAL;
     private static boolean sAutoShiftSpeeds = true;
     private static int sShiftRpmPercent = 88;
@@ -124,7 +123,6 @@ public final class EngineConfig {
             sSynthMode = SYNTH_ENGINE;
             sGearMode = 6;
             sFollowDriveMode = p.getBoolean("synth_follow_drive", true);
-            sCabinPercent = clampPercent(p.getInt("synth_cabin", 80), 0, 100);
             sShiftStyle = clampShiftStyle(p.getInt("shift_style", SHIFT_STYLE_NORMAL));
             sAutoShiftSpeeds = p.getBoolean("auto_shift_speeds", true);
             sShiftRpmPercent = clampPercent(p.getInt("shift_rpm_percent", 88), 45, 100);
@@ -186,7 +184,8 @@ public final class EngineConfig {
             e.putBoolean("auto_start_drive", sAutoStartDrive);
             e.putFloat("car_volume", sCarVolume);
             e.putFloat("synth_volume", sCarVolume);
-            e.putInt("synth_cabin", sCabinPercent);
+            e.remove("synth_cabin");
+            e.remove("soundsim_cabin");
             e.putBoolean("synth_follow_drive", sFollowDriveMode);
             e.putBoolean("logging_enabled", sLoggingEnabled);
             e.putBoolean("verbose_logging", sVerboseLogging);
@@ -410,7 +409,6 @@ public final class EngineConfig {
     }
 
     public static final class Snapshot {
-        public final int cabinPercent;
         public final boolean followDriveMode;
         public final int engineLayout;
         public final int cylinders;
@@ -454,7 +452,6 @@ public final class EngineConfig {
                  float[] shiftSpeeds, boolean autoStartOn, boolean autoStartDrive,
                  float carVolume, boolean loggingEnabled, boolean verboseLogging) {
             this.engineLayout = engineLayout;
-            this.cabinPercent = sCabinPercent;
             this.followDriveMode = sFollowDriveMode;
             this.cylinders = cylinders;
             this.smooth = smooth;
@@ -625,7 +622,6 @@ public final class EngineConfig {
         return engineLayout == ENGINE_ROTARY ? 9000 : engineLayout == ENGINE_VOLVO_5 ? 7000 : 8000;
     }
 
-    public static void setCabinPercent(int percent) { synchronized (LOCK) { sCabinPercent = clampPercent(percent, 0, 100); } }
     public static void setFollowDriveMode(boolean enabled) { synchronized (LOCK) { sFollowDriveMode = enabled; } }
 
     public static String engineProfileName(int engineLayout) {

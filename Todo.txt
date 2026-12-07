@@ -1,6 +1,30 @@
 MG4Zorst TODO / Lessons Learned
 ===============================
 
+2026-12-07 - v0.1.100 standard shift sounds and simpler controls
+--------------------------------------------------------------
+- Release branch starts from published origin/main109765c (v0.1.97).
+  Private Media test branch and its diagnostic feedback are preserved separately.
+- Bring over the trial's procedural shift layer, always enabled. No checkbox,
+  preference or old saved-off state; Eco/Normal/Sports follow actual shift events.
+  Gear selection, ratios, shift timing and normal audio routing stay unchanged.
+- Cabin mix fixed at100% in renderer. Remove adjustment API/slider; ignore and
+  retire old synth_cabin/soundsim_cabin preferences. Other volume controls stay.
+- Hide audio route tests in Test/Diagnostics and output-test/stream-test actions.
+  Ten taps on the top-left app icon unlock them; ten again hide. Persist choice.
+  Normal pedal/speed testing, device selection and log export remain available.
+- Use versionCode102/name0.1.100 to avoid reusing existing .98/.99 test identities.
+- Desktop PASS: all12 engine PCM matches published code at cabin100 between
+  shifts; all4 gearbox RPM/gear traces identical; no park/off phantom shifts;
+  shift strength/PCM bounds/continuity/master mute and fragmented render pass.
+- Android API30 PASS at1920x720/768: cabin migration, no shift toggle, old trial
+  off preference ignored, ten-tap unlock/timeout/persistence/re-hide, screenshots.
+- All12 engines idle/rev/lift/lumpy playback PASS; max recorded underruns0.
+  Dashboard tests PASS at both resolutions. API28/platform v1 signing, package,
+  version102, alignment, unchanged permissions and no sample/native banks checked.
+- Evidence: build/release-100-check. In-car listening still to confirm.
+  Release prepared locally; no publication without confirmation.
+
 2026-11-15 - v0.1.97 instruments and complete interface refresh
 --------------------------------------------------------------
 - Added V6 and Turbo 4 Cyl; twelve profiles. Preserved existing slot IDs.

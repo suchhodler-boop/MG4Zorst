@@ -77,13 +77,13 @@ public final class ZorstSynthEngine {
         state.volume = SignalState.getMasterVolume();
         state.charger = config.turbo ? (config.turboFlutter ? 2 : 1) : 0;
         state.chargerVolume = config.turboVolume / 100.0;
-        state.interior = config.cabinPercent / 100.0;
         state.lumpyCam = config.lumpyCam;
         state.lumpyIdle = config.lumpyIdle;
         SignalState.setAudioDebugValues((float) powertrain.rpm(), powertrain.gear());
         if (++debugBlocks >= 16) {
             debugBlocks = 0;
             SignalState.setAudioDebugStatus("Engine " + state.profile + " | 44100 Hz | procedural"
+                    + " | shift sounds=" + renderer.shiftSoundCount()
                     + (state.overrun ? " | overrun" : ""));
         }
     }

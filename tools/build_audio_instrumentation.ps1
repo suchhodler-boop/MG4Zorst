@@ -8,7 +8,7 @@ $android = Join-Path $sdk 'platforms\android-28\android.jar'
 $appClasses = Join-Path $root 'app\build\intermediates\javac\release\compileReleaseJavaWithJavac\classes'
 New-Item -ItemType Directory -Force "$out\classes", "$out\dex" | Out-Null
 function Verify([string]$name) { if ($LASTEXITCODE -ne 0) { throw "$name failed" } }
-& "$bin\javac.exe" -source 8 -target 8 -cp "$android;$appClasses" -d "$out\classes" "$PSScriptRoot\android-audio-check\AudioCheck.java" "$PSScriptRoot\android-audio-check\DashboardCheck.java"
+& "$bin\javac.exe" -source 8 -target 8 -cp "$android;$appClasses" -d "$out\classes" "$PSScriptRoot\android-audio-check\AudioCheck.java" "$PSScriptRoot\android-audio-check\DashboardCheck.java" "$PSScriptRoot\android-audio-check\ReleaseSettingsCheck.java"
 Verify 'Compile'
 & "$bin\jar.exe" cf "$out\classes.jar" -C "$out\classes" .
 Verify 'Jar'
