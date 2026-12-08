@@ -10,11 +10,13 @@ with .wav files.
 
 Support is confirmed for:
 
+- SWI68
 - SWI69
 - SWI165
+- SWI173
 
-Expected to work on all other MG4 models, but compatibility beyond SWI69 and
-SWI165 has not yet been confirmed.
+Expected to work on all other MG4 models, but compatibility outside the versions
+listed above has not yet been confirmed.
 
 ## Version 0.1.100
 
