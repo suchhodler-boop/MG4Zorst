@@ -27,6 +27,11 @@ final class EngineSynth {
     private double extraLope;
     private EngineProfile active;
     private double boost;
+
+    /** Current turbo boost 0..1 (1.0 = full / 1 bar on the cluster). */
+    double boost() {
+        return boost;
+    }
     private double bovEnv;
     private double crank;
     private volatile String device;

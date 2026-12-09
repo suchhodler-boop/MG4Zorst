@@ -19,7 +19,11 @@ public final class ZorstSynthEngine {
         if (sampleRate != EngineRenderer.RATE) throw new IllegalArgumentException("Engine requires 44100 Hz");
     }
 
-    public int render(short[] output, int frames) { return renderer.render(output, frames); }
+    public int render(short[] output, int frames) {
+        int written = renderer.render(output, frames);
+        SignalState.setAudioBoost((float) renderer.boost());
+        return written;
+    }
 
     public synchronized void startPhysics() {
         if (physicsRunning) return;

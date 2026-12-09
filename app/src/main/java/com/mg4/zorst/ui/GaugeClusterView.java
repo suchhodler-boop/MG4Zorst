@@ -22,19 +22,30 @@ public final class GaugeClusterView extends View {
     private final Typeface medium = Typeface.create("sans-serif-medium", Typeface.NORMAL);
     private final Typeface digits = Typeface.create("sans-serif-condensed", Typeface.BOLD);
     private int style, maximum = 8000;
-    private float rpm, speed, shownRpm, shownSpeed, pedal;
+    private float rpm, speed, shownRpm, shownSpeed, pedal, boost, shownBoost;
+    private boolean showBoost;
     private String gear = "P", engine = "Inline 4 Hot Hatch", mode = "NORMAL";
     private long lastFrame;
 
     public GaugeClusterView(Context context) { super(context); setLayerType(View.LAYER_TYPE_HARDWARE, null); }
     public void setStyle(int value) { style = value == DIGITAL ? DIGITAL : CLASSIC; invalidate(); }
     public int getStyle() { return style; }
+
     public void setValues(float rpm, int maximum, float speed, float pedal, String gear, String engine, String mode) {
+        setValues(rpm, maximum, speed, pedal, gear, engine, mode, false, 0f);
+    }
+
+    public void setValues(float rpm, int maximum, float speed, float pedal, String gear, String engine, String mode,
+                          boolean showBoost, float boostBar) {
         this.rpm = finite(rpm); this.maximum = Math.max(3000, maximum);
         this.speed = finite(speed); this.pedal = Math.min(1, finite(pedal));
         this.gear = gear; this.engine = engine; this.mode = mode.toUpperCase(java.util.Locale.US);
-        setContentDescription("Speed " + Math.round(this.speed) + " kilometres per hour, "
-                + Math.round(this.rpm) + " RPM, gear " + gear);
+        this.showBoost = showBoost;
+        this.boost = Math.min(1f, finite(boostBar));
+        String desc = "Speed " + Math.round(this.speed) + " kilometres per hour, "
+                + Math.round(this.rpm) + " RPM, gear " + gear;
+        if (showBoost) desc += ", boost " + String.format(java.util.Locale.US, "%.2f", this.boost) + " bar";
+        setContentDescription(desc);
         if (isShown()) postInvalidateOnAnimation();
     }
     private static float finite(float value) { return Float.isNaN(value) || Float.isInfinite(value) ? 0 : Math.max(0,value); }
@@ -46,6 +57,7 @@ public final class GaugeClusterView extends View {
         lastFrame = now;
         float k = 1 - (float)Math.exp(-dt/0.065f);
         shownRpm += (rpm-shownRpm)*k; shownSpeed += (speed-shownSpeed)*k;
+        shownBoost += (boost-shownBoost)*k;
         canvas.drawColor(Color.rgb(8,12,15));
         float scale = Math.min(getWidth()/1920f, getHeight()/640f);
         canvas.save();
@@ -53,7 +65,10 @@ public final class GaugeClusterView extends View {
         canvas.scale(scale,scale);
         if (style == CLASSIC) classic(canvas); else digital(canvas);
         canvas.restore();
-        if (Math.abs(rpm-shownRpm)>1 || Math.abs(speed-shownSpeed)>0.1f) postInvalidateOnAnimation();
+        if (Math.abs(rpm-shownRpm)>1 || Math.abs(speed-shownSpeed)>0.1f
+                || (showBoost && Math.abs(boost-shownBoost)>0.002f)) {
+            postInvalidateOnAnimation();
+        }
     }
 
     private void classic(Canvas c) {
@@ -68,12 +83,57 @@ public final class GaugeClusterView extends View {
         text(c,engine.toUpperCase(java.util.Locale.US),960,142,25,WHITE,medium);
         line(c,834,165,1086,165,LINE,1);
         text(c,"GEAR",960,219,20,MUTED,normal);
-        text(c,gear,960,351,134,rpm>=maximum*.86f?RED:WHITE,digits);
-        text(c,mode,960,400,22,GREEN,medium);
-        text(c,"THROTTLE",960,476,18,MUTED,normal);
-        bar(c,810,496,300,7,pedal,GREEN);
-        text(c,Math.round(pedal*100)+" %",960,540,25,WHITE,medium);
+        if (showBoost) {
+            text(c,gear,960,318,110,rpm>=maximum*.86f?RED:WHITE,digits);
+            text(c,mode,960,360,20,GREEN,medium);
+            boostDial(c,960,455,92,shownBoost);
+            text(c,"THROTTLE  " + Math.round(pedal*100) + "%",960,568,16,MUTED,normal);
+            bar(c,830,582,260,6,pedal,GREEN);
+        } else {
+            text(c,gear,960,351,134,rpm>=maximum*.86f?RED:WHITE,digits);
+            text(c,mode,960,400,22,GREEN,medium);
+            text(c,"THROTTLE",960,476,18,MUTED,normal);
+            bar(c,810,496,300,7,pedal,GREEN);
+            text(c,Math.round(pedal*100)+" %",960,540,25,WHITE,medium);
+        }
         footer(c);
+    }
+
+    private void boostDial(Canvas c, float x, float y, float r, float barValue) {
+        fill(Color.rgb(15,21,25)); c.drawCircle(x,y,r,paint);
+        stroke(Color.rgb(34,44,51),2); c.drawCircle(x,y,r,paint);
+        stroke(Color.rgb(83,96,105),1); c.drawCircle(x,y,r-5,paint);
+        arc(c,x,y,r-14,135,270,LINE,7);
+        float fraction = Math.min(1f, Math.max(0f, barValue));
+        arc(c,x,y,r-14,135,270*fraction,BLUE,7);
+        // Major ticks at 0, 0.5, 1.0 bar.
+        for (int i = 0; i <= 10; i++) {
+            float f = i / 10f;
+            boolean major = i % 5 == 0;
+            float a = (float) Math.toRadians(135 + f * 270);
+            float outer = r - 24, inner = outer - (major ? 16 : 8);
+            int color = major ? WHITE : MUTED;
+            line(c, x + (float) Math.cos(a) * inner, y + (float) Math.sin(a) * inner,
+                    x + (float) Math.cos(a) * outer, y + (float) Math.sin(a) * outer, color, major ? 2.5f : 1.2f);
+            if (major) {
+                String label = i == 0 ? "0" : (i == 5 ? ".5" : "1");
+                float tr = r - 52;
+                text(c, label, x + (float) Math.cos(a) * tr, y + (float) Math.sin(a) * tr + 8, 18, color, medium);
+            }
+        }
+        text(c,"BOOST",x,y-6,15,MUTED,normal);
+        text(c,"BAR",x,y+22,16,MUTED,normal);
+        float a = (float) Math.toRadians(135 + 270 * fraction);
+        float nx = (float) Math.cos(a), ny = (float) Math.sin(a);
+        path.reset();
+        path.moveTo(x + nx * (r - 40), y + ny * (r - 40));
+        path.lineTo(x - nx * 18 - ny * 4, y - ny * 18 + nx * 4);
+        path.lineTo(x - nx * 18 + ny * 4, y - ny * 18 - nx * 4);
+        path.close();
+        fill(RED); c.drawPath(path, paint);
+        fill(Color.rgb(22,30,35)); c.drawCircle(x,y,12,paint);
+        stroke(Color.rgb(90,105,113),1.5f); c.drawCircle(x,y,12,paint);
+        fill(WHITE); c.drawCircle(x,y,3,paint);
     }
 
     private void dial(Canvas c,float x,float y,float r,float value,float limit,boolean tach) {
@@ -127,13 +187,36 @@ public final class GaugeClusterView extends View {
         }
         for(int i=0;i<=maximum/1000;i++)text(c,Integer.toString(i),left+width*i*1000/maximum,177,21,MUTED,medium);
         line(c,132,207,1788,207,LINE,1);
-        text(c,Integer.toString(Math.round(speed)),960,443,236,WHITE,digits);
-        text(c,"km/h",960,490,30,MUTED,normal);
-        textLeft(c,engine.toUpperCase(java.util.Locale.US),132,292,25,WHITE,medium);
-        textLeft(c,mode,132,331,21,GREEN,medium);
-        textLeft(c,"THROTTLE",1500,292,19,MUTED,normal);
-        textLeft(c,Math.round(pedal*100)+" %",1500,350,44,WHITE,digits);
-        bar(c,1500,374,288,8,pedal,GREEN);
+        float speedY = 443;
+        float engineY = 292;
+        float modeY = 331;
+        float throttleLabelY = 292;
+        float throttleValueY = 350;
+        float throttleBarY = 374;
+        if (showBoost) {
+            // Slim boost line under the RPM strip — only when turbo is on.
+            textLeft(c,"BOOST",132,236,18,MUTED,normal);
+            float barLeft = 280, barWidth = 1200;
+            bar(c, barLeft, 228, barWidth, 7, shownBoost, BLUE);
+            text(c,"0", barLeft, 258, 16, MUTED, medium);
+            text(c,".5", barLeft + barWidth * 0.5f, 258, 16, MUTED, medium);
+            text(c,"1.0", barLeft + barWidth, 258, 16, MUTED, medium);
+            paint.setTextAlign(Paint.Align.RIGHT);
+            label(c, String.format(java.util.Locale.US, "%.2f BAR", shownBoost), 1788, 236, 22, WHITE, digits);
+            engineY = 312;
+            modeY = 350;
+            throttleLabelY = 312;
+            throttleValueY = 368;
+            throttleBarY = 392;
+            speedY = 460;
+        }
+        text(c,Integer.toString(Math.round(speed)),960,speedY,236,WHITE,digits);
+        text(c,"km/h",960,speedY+47,30,MUTED,normal);
+        textLeft(c,engine.toUpperCase(java.util.Locale.US),132,engineY,25,WHITE,medium);
+        textLeft(c,mode,132,modeY,21,GREEN,medium);
+        textLeft(c,"THROTTLE",1500,throttleLabelY,19,MUTED,normal);
+        textLeft(c,Math.round(pedal*100)+" %",1500,throttleValueY,44,WHITE,digits);
+        bar(c,1500,throttleBarY,288,8,pedal,GREEN);
         text(c,Math.round(maximum)+" RPM LIMIT",960,554,19,rpm>=maximum*.86f?RED:MUTED,normal);
         footer(c);
     }
@@ -144,7 +227,7 @@ public final class GaugeClusterView extends View {
         paint.setTextAlign(Paint.Align.RIGHT); label(c,"LIVE",1788,627,18,GREEN,medium);
     }
     private void bar(Canvas c,float x,float y,float w,float h,float amount,int color) {
-        fill(LINE);c.drawRect(x,y,x+w,y+h,paint);fill(color);c.drawRect(x,y,x+w*amount,y+h,paint);
+        fill(LINE);c.drawRect(x,y,x+w,y+h,paint);fill(color);c.drawRect(x,y,x+w*Math.max(0,Math.min(1,amount)),y+h,paint);
     }
     private void fill(int color){paint.setStyle(Paint.Style.FILL);paint.setColor(color);paint.setShader(null);}
     private void stroke(int color,float width){paint.setStyle(Paint.Style.STROKE);paint.setColor(color);paint.setStrokeWidth(width);paint.setStrokeCap(Paint.Cap.BUTT);}

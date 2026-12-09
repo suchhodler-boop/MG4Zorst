@@ -18,6 +18,7 @@ public final class SignalState {
     public static void setAudioOutputStatus(String status) { sAudioOutputStatus = status; }
     public static String getAudioOutputStatus() { return sAudioOutputStatus; }
     private static float sAudioRpm = 0f;
+    private static float sAudioBoost = 0f;
     private static int sAudioGear = 1;
 
     private SignalState() {}
@@ -133,6 +134,20 @@ public final class SignalState {
     public static float getAudioRpm() {
         synchronized (LOCK) {
             return sAudioRpm;
+        }
+    }
+
+    /** Live turbo boost 0..1, where 1.0 = 1.0 bar (full) on the instrument cluster. */
+    public static void setAudioBoost(float boost01) {
+        synchronized (LOCK) {
+            if (Float.isNaN(boost01) || Float.isInfinite(boost01)) sAudioBoost = 0f;
+            else sAudioBoost = Math.max(0f, Math.min(1f, boost01));
+        }
+    }
+
+    public static float getAudioBoost() {
+        synchronized (LOCK) {
+            return sAudioBoost;
         }
     }
 
