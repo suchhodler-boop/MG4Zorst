@@ -542,10 +542,9 @@ public final class MainActivity extends Activity {
         final Dialog dialog = new Dialog(this);
         LinearLayout panel = dialogPanel("ENGINE CONFIGURATION", "");
 
-        ScrollView scroll = new ScrollView(this);
         LinearLayout columns = new LinearLayout(this);
         columns.setOrientation(LinearLayout.HORIZONTAL);
-        columns.setPadding(0, 6, 0, 8);
+        columns.setPadding(0, 4, 0, 4);
 
         EngineConfig.Snapshot snapshot = EngineConfig.snapshot();
         LinearLayout left = configColumn("Engine");
@@ -555,32 +554,38 @@ public final class MainActivity extends Activity {
                 EngineConfig.ENGINE_TURBO_4,
                 EngineConfig.ENGINE_FLAT_4,
                 EngineConfig.ENGINE_STRAIGHT_6,
+                EngineConfig.ENGINE_DIESEL_I6,
+                EngineConfig.ENGINE_FLAT_6,
                 EngineConfig.ENGINE_V6,
                 EngineConfig.ENGINE_V8_FLAT,
                 EngineConfig.ENGINE_V8,
+                EngineConfig.ENGINE_V8_TWIN_TURBO,
                 EngineConfig.ENGINE_V10,
                 EngineConfig.ENGINE_F1_V10,
                 EngineConfig.ENGINE_V12,
                 EngineConfig.ENGINE_VOLVO_5,
                 EngineConfig.ENGINE_ROTARY,
-                EngineConfig.ENGINE_FUTURISTIC
+                EngineConfig.ENGINE_FUTURISTIC,
+                EngineConfig.ENGINE_FUTURISTIC_B
         };
-        LinearLayout enginePair = null;
+        // 3 columns × 6 rows fits the dialog with no scrolling.
+        LinearLayout engineRow = null;
         for (int i = 0; i < engineOptions.length; i++) {
-            if (i % 2 == 0) { enginePair = new LinearLayout(this); left.addView(enginePair, matchWrap()); }
+            if (i % 3 == 0) { engineRow = new LinearLayout(this); left.addView(engineRow, matchWrap()); }
             final int engine = engineOptions[i];
             Button b = optionButton(EngineConfig.engineName(engine), snapshot.engineLayout == engine);
+            b.setTextSize(13f);
             b.setOnClickListener(v -> {
                 EngineConfig.setEngineLayout(engine);
                 EngineConfig.save(this);
                 dialog.dismiss();
                 showEngineConfigDialog();
             });
-            LinearLayout.LayoutParams engineCell = new LinearLayout.LayoutParams(0, 58, 1);
-            engineCell.setMargins(4, 5, 4, 5);
-            enginePair.addView(b, engineCell);
+            LinearLayout.LayoutParams engineCell = new LinearLayout.LayoutParams(0, 48, 1);
+            engineCell.setMargins(3, 3, 3, 3);
+            engineRow.addView(b, engineCell);
         }
-        columns.addView(left, new LinearLayout.LayoutParams(0, -2, 1.6f));
+        columns.addView(left, new LinearLayout.LayoutParams(0, -2, 1.85f));
         LinearLayout character = configColumn("Character");
         boolean combustionCharacter = EngineConfig.supportsCombustionCharacter(snapshot.engineLayout);
         if (combustionCharacter) {
@@ -603,7 +608,9 @@ public final class MainActivity extends Activity {
             });
             character.addView(idle, matchWrap());
         } else {
-            character.addView(label("Electric swell voice", 16, TEXT), matchWrap());
+            String voiceLabel = snapshot.engineLayout == EngineConfig.ENGINE_FUTURISTIC_B
+                    ? "BMW multi-layer (pedal opens field)" : "Electric swell voice";
+            character.addView(label(voiceLabel, 16, TEXT), matchWrap());
             character.addView(label("Cam / idle character N/A", 14, MUTED), matchWrap());
         }
         if (!EngineConfig.supportsTurbo(snapshot.engineLayout)) {
@@ -626,15 +633,14 @@ public final class MainActivity extends Activity {
         character.addView(rpm, matchWrap());
         columns.addView(character, columnParams());
 
-        scroll.addView(columns);
-        panel.addView(scroll, new LinearLayout.LayoutParams(
+        panel.addView(columns, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                520));
+                ViewGroup.LayoutParams.WRAP_CONTENT));
 
         Button close = actionButton("Close");
         close.setOnClickListener(v -> dialog.dismiss());
         panel.addView(close, centeredButtonParams());
-        showDialog(dialog, panel, 1280);
+        showDialog(dialog, panel, 1360);
     }
 
     private void showGearboxDialog() {
@@ -702,7 +708,7 @@ public final class MainActivity extends Activity {
                 turboOk ? "Boost sound settings" : "Not available for " + EngineConfig.engineName(snapshot.engineLayout));
 
         if (!turboOk) {
-            panel.addView(label("No turbo on F1 V10 or Futuristic.", 16, TEXT), matchWrap());
+            panel.addView(label("No turbo on F1 V10 or Futuristic engines.", 16, TEXT), matchWrap());
             panel.addView(label("Switch to another engine to enable turbo and flutter.", 14, MUTED), matchWrap());
         }
 

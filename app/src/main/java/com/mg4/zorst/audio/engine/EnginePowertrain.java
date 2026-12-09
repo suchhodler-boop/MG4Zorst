@@ -75,8 +75,9 @@ public final class EnginePowertrain {
             // Park / Neutral / standstill: free-rev with pedal.
             target = idle + pedal * (mappedMax - idle);
         } else {
-            // Legacy gearMode==0 road curve: speed + pedal, no gear steps.
-            target = idle + speed * 32 + pedal * (180 + speed * 3);
+            // Direct-drive road curve: speed sets the floor; pedal must still swing RPM
+            // hard (Futuristic B / EV voices read tip-in as pitch + spectrum, not load alone).
+            target = idle + speed * 28 + pedal * (1400 + speed * 14);
             target = clamp(target, idle, mappedMax);
         }
         double accel = (speed - lastSpeed) / Math.max(dt, 0.001);

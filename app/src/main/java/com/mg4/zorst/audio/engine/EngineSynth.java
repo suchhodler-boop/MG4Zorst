@@ -243,7 +243,8 @@ final class EngineSynth {
         double dClamp = clamp(this.interior, 0.0d, 1.0d);
         extraLope += (camAmount * 0.65 + idleAmount * 1.15 - extraLope) * 0.08;
         // Rotary keeps lope/wobble further up the rev range so character isn't idle-only.
-        double lopeFade = engineProfile.rotary ? 3200.0d : 1400.0d;
+        // Diesel keeps a bit of lope into the midrange for truck-ish thump.
+        double lopeFade = engineProfile.rotary ? 3200.0d : engineProfile.diesel ? 2200.0d : 1400.0d;
         double dClamp2 = clamp(1.0d - ((this.rpm - 700.0d) / lopeFade), 0.0d, 1.0d) * (engineProfile.lope + extraLope);
         this.hardness += ((z2 ? clamp((this.load * 1.3d) * engineProfile.bark * (1 + camAmount * 0.12), 0.0d, 1.0d) : 0.0d) - this.hardness) * 0.05d;
         double dMin2 = (this.load * 160.0d) + 470.0d + (Math.min(this.rpm, 9000.0d) * 0.012d);
@@ -311,14 +312,15 @@ final class EngineSynth {
             this.throttle = d28 + ((dPedal - d28) * 0.002d);
             this.drift += ((noise() * 0.004d) - this.drift) * 4.0E-4d;
             if (engineProfile.rotary) {
-                // Idle: slow BRAP rate (long brap + long gap). Throttle: gaps close up.
-                double park = clamp(1.0d - ((this.rpm - 750.0d) / 4200.0d), 0.0d, 1.0d);
-                park *= park;
-                double tip = clamp(this.throttle / 0.28d, 0.0d, 1.0d);
+                // Idle/crawl: slow BRAP. Throttle densifies rate but must not erase the gate
+                // (old tip/0.28 path opened to continuous "smooth" rotary on first stab).
+                double band = clamp(1.0d - ((this.rpm - 750.0d) / 5200.0d), 0.0d, 1.0d);
+                double park = band * band;
+                double tip = clamp(this.throttle / 0.72d, 0.0d, 1.0d);
                 tip *= tip;
-                double leave = Math.max(1.0d - park, tip);
-                // Video idle ~4.7 Hz; keep gaps under throttle denser.
-                double brapHz = 4.40d + leave * 10.0d;
+                double leave = Math.max(1.0d - park, tip * 0.85d);
+                // Video idle ~4.7 Hz; denser under throttle, still pulsed.
+                double brapHz = 4.40d + leave * 9.0d;
                 this.rotaryAccentPhase += 2.0d * Math.PI * brapHz / 44100.0d;
                 if (this.rotaryAccentPhase > 2.0d * Math.PI) {
                     this.rotaryAccentPhase -= 2.0d * Math.PI;
@@ -402,6 +404,12 @@ final class EngineSynth {
                             double body = Math.exp(-0.65 * d35);
                             double closing = Math.pow(1 - d35, 0.90);
                             d7 = this.pulseAmp[i11] * opening * (0.74 * body + 0.26 * closing);
+                        } else if (engineProfile.diesel) {
+                            // Hard front knock + shorter thump body (diesel clatter, not petrol bark).
+                            double opening = 1 - Math.exp(-48 * d35);
+                            double body = Math.exp(-1.55 * d35);
+                            double closing = Math.pow(1 - d35, 1.35);
+                            d7 = this.pulseAmp[i11] * opening * (0.62 * body + 0.38 * closing);
                         }
                         double[] dArr4 = this.pulsePos;
                         dArr4[i11] = dArr4[i11] + d30;
@@ -461,6 +469,7 @@ final class EngineSynth {
             double d56 = (d54 * d53) + (d52 * d2);
             int i16 = 0;
             // Rotary: fat boom chamber at idle (BRAP body); rasp/metallic ducked (was cling/clang).
+            // Diesel: heavy low chamber + more metallic rasp for knock/clatter.
             double chamberMix = 1.3d;
             double raspMix = d23;
             if (engineProfile.rotary) {
@@ -469,6 +478,10 @@ final class EngineSynth {
                 park *= park;
                 chamberMix = 1.75d - 0.40d * rpmN;
                 raspMix *= 1.0d - 0.90d * park;
+            } else if (engineProfile.diesel) {
+                double rpmN = clamp((this.rpm - 700.0d) / 3800.0d, 0.0d, 1.0d);
+                chamberMix = 1.95d - 0.35d * rpmN;
+                raspMix *= 1.55d + 0.35d * this.load;
             }
             while (i16 < CHARGER_TURBO_FLUTTER) {
                 double d57 = i16 == 0 ? d55 : d56;
@@ -604,13 +617,19 @@ final class EngineSynth {
             d2 = 0.02d;
         }
         this.pulsePos[i] = 0.0d;
+        if (this.active.diesel && z) {
+            // Extra metallic knock burst on combustion events.
+            d2 = Math.max(d2, 0.55d + 0.75d * this.load);
+            dMax *= 1.08d + 0.12d * this.load;
+        }
         if (this.active.rotary) {
-            double park = clamp(1.0d - ((this.rpm - 750.0d) / 4200.0d), 0.0d, 1.0d);
-            park *= park;
-            double tip = clamp(this.throttle / 0.28d, 0.0d, 1.0d);
+            double band = clamp(1.0d - ((this.rpm - 750.0d) / 5200.0d), 0.0d, 1.0d);
+            double park = band * band;
+            double tip = clamp(this.throttle / 0.72d, 0.0d, 1.0d);
             tip *= tip;
-            // Aggressive BRAP: deeper gaps, louder peaks, front-loaded syllable (video crest).
-            double closed = park * (1.0d - tip);
+            // Keep gated BRAP through crawl/light accel. Tip softens gaps; high RPM opens.
+            // Floor stops the one-brap-then-smooth cut when moving off.
+            double closed = park * (0.42d + 0.58d * (1.0d - tip));
             double local = this.rotaryAccentPhase / (2.0d * Math.PI);
             if (local < 0.0d) local = 0.0d;
             double duty = 0.52d;
