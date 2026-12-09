@@ -18,6 +18,13 @@ Support is confirmed for:
 Expected to work on all other MG4 models, but compatibility outside the versions
 listed above has not yet been confirmed.
 
+## Version 0.1.101
+
+- Added F1 V10
+- Added Futuristic Motor
+- Reworked the Turbo Flutter sound
+- Reworked the Mazda 13b engine
+
 ## Version 0.1.100
 
 - Gearbox shift sounds are standard, with no on/off setting. Their character
@@ -47,7 +54,8 @@ listed above has not yet been confirmed.
 ## Engines And Audio
 
 Inline 3, Inline 4 Hot Hatch, Turbo 4 Cyl, Flat 4 Boxer, Inline 6, V6,
-Volvo 2.5 Inline 5, V8 flat-plane, V8 cross-plane, V10, V12 and Mazda 13B.
+Volvo 2.5 Inline 5, V8 flat-plane, V8 cross-plane, V10, V12, Mazda 13B,
+F1 V10 and Futuristic Motor.
 
 The procedural renderer and six-speed powertrain live in the `audio/engine` package. The V6 has six evenly spaced firing events and separate
 bank exhaust paths. Turbo 4 has its own exhaust profile and uses the existing
@@ -79,7 +87,7 @@ Use the Android SDK with platform 28 and a compatible JDK:
 .\tools\sign_release.ps1
 ```
 
-Output: `app/build/outputs/apk/release/MG4Zorst-0.1.100-platform-signed.apk`.
+Output: `app/build/outputs/apk/release/MG4Zorst-0.1.101-platform-signed.apk`.
 The release uses the existing platform key and v1 signing for the MG head unit.
 The APK does not package engine WAV/RAW banks or a native engine-sim core.
 
