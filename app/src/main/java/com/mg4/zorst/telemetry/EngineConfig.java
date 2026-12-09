@@ -20,9 +20,20 @@ public final class EngineConfig {
     public static final int ENGINE_TURBO_4 = 11;
     public static final int ENGINE_F1_V10 = 12;
     public static final int ENGINE_FUTURISTIC = 13;
-    public static final int ENGINE_COUNT = 14;
-    private static final String[] ENGINE_PROFILES = {"r3", "r4", "boxer", "r6", "v8flat", "v8", "v10", "v12", "13b", "volvo5", "v6", "r4t", "f1v10", "futuristic"};
-    private static final String[] ENGINE_NAMES = {"Inline 3", "Inline 4 Hot Hatch", "Flat 4 Boxer", "Inline 6", "V8 Flat-plane", "V8 Cross-plane", "V10", "V12", "Mazda 13B", "Volvo 2.5 Inline 5", "V6", "Turbo 4 Cyl", "F1 V10", "Futuristic"};
+    public static final int ENGINE_DIESEL_I6 = 14;
+    public static final int ENGINE_FLAT_6 = 15;
+    public static final int ENGINE_V8_TWIN_TURBO = 16;
+    public static final int ENGINE_FUTURISTIC_B = 17;
+    public static final int ENGINE_COUNT = 18;
+    private static final String[] ENGINE_PROFILES = {
+            "r3", "r4", "boxer", "r6", "v8flat", "v8", "v10", "v12", "13b", "volvo5", "v6", "r4t",
+            "f1v10", "futuristic", "dieseli6", "flat6", "v8tt", "futuristicb"
+    };
+    private static final String[] ENGINE_NAMES = {
+            "Inline 3", "I4 Hot Hatch", "Flat 4", "Inline 6", "V8 Flat", "V8 Cross",
+            "V10", "V12", "Mazda 13B", "Volvo I5", "V6", "Turbo 4", "F1 V10", "Futuristic",
+            "Diesel I6", "Flat 6", "TT V8", "Futuristic B"
+    };
     public static final int TURBO_HAIR_DRYER = 0;
     public static final int TURBO_REALISTIC = 1;
     public static final int TURBO_FUTURISTIC = 2;
@@ -56,6 +67,7 @@ public final class EngineConfig {
 
     private static boolean sTurbo = false;
     private static boolean sTurbo4 = true;
+    private static boolean sTurboV8tt = true;
     private static boolean sTurboFlutter = false;
     private static int sTurboVolume = 70;
     private static int sMaxBoostPsi = 12;
@@ -118,6 +130,7 @@ public final class EngineConfig {
             }
             sTurbo = p.getBoolean("turbo", false);
             sTurbo4 = p.getBoolean("turbo4_enabled", true);
+            sTurboV8tt = p.getBoolean("turbo_v8tt_enabled", true);
             sTurboType = clampTurboType(p.getInt("turbo_type", TURBO_HAIR_DRYER));
             sTurboFlutter = p.getBoolean("turbo_flutter", false);
             sTurboVolume = clampPercent(p.getInt("turbo_volume_pct", 70), 0, 100);
@@ -171,6 +184,7 @@ public final class EngineConfig {
             }
             e.putBoolean("turbo", sTurbo);
             e.putBoolean("turbo4_enabled", sTurbo4);
+            e.putBoolean("turbo_v8tt_enabled", sTurboV8tt);
             e.putInt("turbo_type", sTurboType);
             e.putBoolean("turbo_flutter", sTurboFlutter);
             e.putInt("turbo_volume_pct", sTurboVolume);
@@ -204,7 +218,10 @@ public final class EngineConfig {
     public static Snapshot snapshot() {
         synchronized (LOCK) {
             int engine = clampEngineLayout(sEngineLayout);
-            boolean turbo = supportsTurbo(engine) && (engine == ENGINE_TURBO_4 ? sTurbo4 : sTurbo);
+            boolean turbo = supportsTurbo(engine) && (
+                    engine == ENGINE_TURBO_4 ? sTurbo4
+                            : engine == ENGINE_V8_TWIN_TURBO ? sTurboV8tt
+                            : sTurbo);
             boolean flutter = supportsTurbo(engine) && sTurboFlutter;
             return new Snapshot(
                     engine,
@@ -263,6 +280,7 @@ public final class EngineConfig {
         synchronized (LOCK) {
             if (!supportsTurbo(sEngineLayout)) return;
             if (sEngineLayout == ENGINE_TURBO_4) sTurbo4 = turbo;
+            else if (sEngineLayout == ENGINE_V8_TWIN_TURBO) sTurboV8tt = turbo;
             else sTurbo = turbo;
         }
     }
@@ -626,19 +644,23 @@ public final class EngineConfig {
         if (engineLayout == ENGINE_TURBO_4) return 6500;
         if (engineLayout == ENGINE_V6) return 7000;
         if (engineLayout == ENGINE_F1_V10) return 18000;
-        if (engineLayout == ENGINE_FUTURISTIC) return 9000;
+        if (engineLayout == ENGINE_FUTURISTIC || engineLayout == ENGINE_FUTURISTIC_B) return 9000;
+        if (engineLayout == ENGINE_DIESEL_I6) return 4800;
+        if (engineLayout == ENGINE_FLAT_6) return 7800;
+        if (engineLayout == ENGINE_V8_TWIN_TURBO) return 7000;
         return engineLayout == ENGINE_ROTARY ? 9000 : engineLayout == ENGINE_VOLVO_5 ? 7000 : 8000;
     }
 
     /** Character knobs that only apply to the combustion EngineSynth path. */
     public static boolean supportsCombustionCharacter(int engineLayout) {
-        return clampEngineLayout(engineLayout) != ENGINE_FUTURISTIC;
+        int engine = clampEngineLayout(engineLayout);
+        return engine != ENGINE_FUTURISTIC && engine != ENGINE_FUTURISTIC_B;
     }
 
-    /** F1 V10 and Futuristic have no turbo/flutter path. */
+    /** F1 V10 and Futuristic voices have no turbo/flutter path. */
     public static boolean supportsTurbo(int engineLayout) {
         int engine = clampEngineLayout(engineLayout);
-        return engine != ENGINE_F1_V10 && engine != ENGINE_FUTURISTIC;
+        return engine != ENGINE_F1_V10 && engine != ENGINE_FUTURISTIC && engine != ENGINE_FUTURISTIC_B;
     }
 
     public static void setFollowDriveMode(boolean enabled) { synchronized (LOCK) { sFollowDriveMode = enabled; } }
@@ -704,9 +726,12 @@ public final class EngineConfig {
                 return 4;
             case ENGINE_STRAIGHT_6:
             case ENGINE_V6:
+            case ENGINE_DIESEL_I6:
+            case ENGINE_FLAT_6:
                 return 6;
             case ENGINE_V8_FLAT:
             case ENGINE_V8:
+            case ENGINE_V8_TWIN_TURBO:
                 return 8;
             case ENGINE_V10:
             case ENGINE_F1_V10:
@@ -718,6 +743,7 @@ public final class EngineConfig {
             case ENGINE_VOLVO_5:
                 return 5;
             case ENGINE_FUTURISTIC:
+            case ENGINE_FUTURISTIC_B:
                 return 0;
             default:
                 return 4;
