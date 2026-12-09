@@ -98,6 +98,11 @@ public final class EngineRenderer implements SoundSource {
     public double overrunTime() { return state.overrunTime; }
     public double pedal() { return bounded(state.pedal, 0, 1); }
     public double rpm() { return bounded(state.rpm, 0, 20000); }
+    /** Live compressor boost 0..1 when combustion turbo is armed; otherwise 0. */
+    public double boost() {
+        if (!"combustion".equals(activeVoice) || state.charger <= 0) return 0;
+        return bounded(synth.boost(), 0, 1);
+    }
     private static double bounded(double x, double low, double high) {
         return Double.isNaN(x) ? low : Math.max(low, Math.min(high, x));
     }

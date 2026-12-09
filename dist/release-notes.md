@@ -1,6 +1,3 @@
-MG4Zorst v0.1.101
+MG4Zorst v0.1.102
 
-- Added F1 V10
-- Added Futuristic Motor
-- Reworked the Turbo Flutter sound
-- Reworked the Mazda 13b engine
+- Added boost guage when turbo engine is enabled

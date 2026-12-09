@@ -1050,9 +1050,11 @@ public final class MainActivity extends Activity {
         int maxRpm = Math.max(3000, config.maxRpm);
         if (mCluster != null && mShowingGaugePage) {
             DriveSignal signal = SignalState.getSignal();
+            boolean showBoost = EngineConfig.supportsTurbo(config.engineLayout) && config.turbo;
             mCluster.setValues(rpm, maxRpm, signal.speedKmh, signal.throttle01,
                     displayGear(config), EngineConfig.engineName(config.engineLayout),
-                    signal.driveMode < 0 ? (mManualMode ? "TEST" : "DRIVE MODE --") : SignalState.driveModeName(signal.driveMode));
+                    signal.driveMode < 0 ? (mManualMode ? "TEST" : "DRIVE MODE --") : SignalState.driveModeName(signal.driveMode),
+                    showBoost, SignalState.getAudioBoost());
         }
     }
 
