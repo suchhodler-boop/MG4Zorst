@@ -1,4 +1,6 @@
-MG4Zorst v0.1.100
+MG4Zorst v0.1.101
 
-- Added better shifting sound
-- Removed redundant settings
+- Added F1 V10
+- Added Futuristic Motor
+- Reworked the Turbo Flutter sound
+- Reworked the Mazda 13b engine

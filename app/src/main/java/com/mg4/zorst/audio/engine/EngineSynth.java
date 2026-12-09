@@ -31,10 +31,13 @@ final class EngineSynth {
     private double crank;
     private volatile String device;
     private double drift;
+    /** Rotary BRAP accent phase — slow at idle (long brap + gap), speeds up under throttle. */
+    private double rotaryAccentPhase;
     volatile String error;
     private double flutterEnv;
     private double flutterPhase;
     private double flutterTime;
+    private final TurboFlutterVoice turboFlutter = new TurboFlutterVoice();
     private volatile int generation;
     private double hardness;
     private double lastBlockLoad;
@@ -234,7 +237,9 @@ final class EngineSynth {
         double d12 = this.volume * this.fade * this.muteGain;
         double dClamp = clamp(this.interior, 0.0d, 1.0d);
         extraLope += (camAmount * 0.65 + idleAmount * 1.15 - extraLope) * 0.08;
-        double dClamp2 = clamp(1.0d - ((this.rpm - 700.0d) / 1400.0d), 0.0d, 1.0d) * (engineProfile.lope + extraLope);
+        // Rotary keeps lope/wobble further up the rev range so character isn't idle-only.
+        double lopeFade = engineProfile.rotary ? 3200.0d : 1400.0d;
+        double dClamp2 = clamp(1.0d - ((this.rpm - 700.0d) / lopeFade), 0.0d, 1.0d) * (engineProfile.lope + extraLope);
         this.hardness += ((z2 ? clamp((this.load * 1.3d) * engineProfile.bark * (1 + camAmount * 0.12), 0.0d, 1.0d) : 0.0d) - this.hardness) * 0.05d;
         double dMin2 = (this.load * 160.0d) + 470.0d + (Math.min(this.rpm, 9000.0d) * 0.012d);
         for (int i4 = 0; i4 < iCylinders; i4++) {
@@ -250,7 +255,11 @@ final class EngineSynth {
         if (z4) {
             double dClamp3 = z2 ? clamp(Math.pow(this.load, 1.6d) * Math.pow(clamp((this.sim.rpm() - 2000.0d) / 2500.0d, 0.0d, 1.0d), 1.5d), 0.0d, 1.0d) : 0.0d;
             double d17 = this.boost;
-            if (d17 > 0.3d && d16 < -2.5d && this.bovEnv < 0.05d && this.flutterTime <= 0.0d) {
+            if (i5 == CHARGER_TURBO_FLUTTER) {
+                if (this.turboFlutter.update(dPedal, d17, zFiring && !this.muted, BLOCK / 44100.0d)) {
+                    this.boost = d17 * 0.5d;
+                }
+            } else if (d17 > 0.3d && d16 < -2.5d && this.bovEnv < 0.05d && this.flutterTime <= 0.0d) {
                 if (i5 != 1) {
                     this.flutterTime = (0.6d * d17) + 0.25d;
                     this.flutterEnv = d17;
@@ -267,6 +276,7 @@ final class EngineSynth {
         } else {
             dLoad = dLoad;
             this.boost = 0.0d;
+            this.turboFlutter.update(0.0d, 0.0d, false, BLOCK / 44100.0d);
         }
         double d19 = this.boost;
         double d20 = (((0.88d * d19) + 0.12d) * 3700.0d) + 1800.0d;
@@ -295,6 +305,20 @@ final class EngineSynth {
             double d28 = this.throttle;
             this.throttle = d28 + ((dPedal - d28) * 0.002d);
             this.drift += ((noise() * 0.004d) - this.drift) * 4.0E-4d;
+            if (engineProfile.rotary) {
+                // Idle: slow BRAP rate (long brap + long gap). Throttle: gaps close up.
+                double park = clamp(1.0d - ((this.rpm - 750.0d) / 4200.0d), 0.0d, 1.0d);
+                park *= park;
+                double tip = clamp(this.throttle / 0.28d, 0.0d, 1.0d);
+                tip *= tip;
+                double leave = Math.max(1.0d - park, tip);
+                // Video idle ~4.7 Hz; keep gaps under throttle denser.
+                double brapHz = 4.40d + leave * 10.0d;
+                this.rotaryAccentPhase += 2.0d * Math.PI * brapHz / 44100.0d;
+                if (this.rotaryAccentPhase > 2.0d * Math.PI) {
+                    this.rotaryAccentPhase -= 2.0d * Math.PI;
+                }
+            }
             double dSin3 = 0.035d * dClamp2 * Math.sin(this.crank * d25);
             double d29 = this.rpm;
             int i9 = i8;
@@ -368,9 +392,11 @@ final class EngineSynth {
                         double d40 = dArr3[i12];
                         d7 = this.pulseAmp[i11] * (d39 + (((d40 + ((dArr3[i13] - d40) * d37)) - d39) * this.hardness));
                         if (engineProfile.rotary) {
-                            double opening = 1 - Math.exp(-32 * d35);
-                            double closing = (1 - d35) * (1 - d35);
-                            d7 = this.pulseAmp[i11] * opening * closing * (0.85 + 0.15 * Math.cos(Math.PI * d35));
+                            // Fat boom body, slightly punchier attack than the soft "close" pass.
+                            double opening = 1 - Math.exp(-26 * d35);
+                            double body = Math.exp(-0.65 * d35);
+                            double closing = Math.pow(1 - d35, 0.90);
+                            d7 = this.pulseAmp[i11] * opening * (0.74 * body + 0.26 * closing);
                         }
                         double[] dArr4 = this.pulsePos;
                         dArr4[i11] = dArr4[i11] + d30;
@@ -429,9 +455,19 @@ final class EngineSynth {
             double d55 = (d52 * d53) + (d54 * d2);
             double d56 = (d54 * d53) + (d52 * d2);
             int i16 = 0;
+            // Rotary: fat boom chamber at idle (BRAP body); rasp/metallic ducked (was cling/clang).
+            double chamberMix = 1.3d;
+            double raspMix = d23;
+            if (engineProfile.rotary) {
+                double rpmN = clamp((this.rpm - 750.0d) / 5500.0d, 0.0d, 1.0d);
+                double park = (1.0d - rpmN);
+                park *= park;
+                chamberMix = 1.75d - 0.40d * rpmN;
+                raspMix *= 1.0d - 0.90d * park;
+            }
             while (i16 < CHARGER_TURBO_FLUTTER) {
                 double d57 = i16 == 0 ? d55 : d56;
-                double dProcess = this.muffler[i16].process(d57) + (this.chamber[i16].process(d57) * 1.3d) + (this.rasp[i16].process(d57) * d23);
+                double dProcess = this.muffler[i16].process(d57) + (this.chamber[i16].process(d57) * chamberMix) + (this.rasp[i16].process(d57) * raspMix);
                 double[] dArr12 = this.tailPrev;
                 double d58 = dProcess + ((dProcess - dArr12[i16]) * 0.6d);
                 dArr12[i16] = dProcess;
@@ -470,16 +506,20 @@ final class EngineSynth {
                         dSin += dProcess4 * d62 * 1.4d;
                         this.bovEnv = d62 * 0.9999d;
                     }
-                    double d63 = this.flutterTime;
-                    if (d63 > 0.0d) {
-                        double d64 = d63 - 2.2675736545352265E-5d;
-                        this.flutterTime = d64;
-                        double d65 = this.flutterPhase + ((((d64 * 12.0d) + 13.0d) * 6.283185307179586d) / 44100.0d);
-                        this.flutterPhase = d65;
-                        double dProcess5 = this.flutterFilter.process(noise()) * Math.pow(Math.max(0.0d, Math.sin(d65)), 4.0d);
-                        double d66 = this.flutterEnv;
-                        dSin += dProcess5 * d66 * 9.0d;
-                        this.flutterEnv = d66 * 0.99996d;
+                    if (i5 == CHARGER_TURBO_FLUTTER) {
+                        dSin += this.turboFlutter.next();
+                    } else {
+                        double d63 = this.flutterTime;
+                        if (d63 > 0.0d) {
+                            double d64 = d63 - 2.2675736545352265E-5d;
+                            this.flutterTime = d64;
+                            double d65 = this.flutterPhase + ((((d64 * 12.0d) + 13.0d) * 6.283185307179586d) / 44100.0d);
+                            this.flutterPhase = d65;
+                            double dProcess5 = this.flutterFilter.process(noise()) * Math.pow(Math.max(0.0d, Math.sin(d65)), 4.0d);
+                            double d66 = this.flutterEnv;
+                            dSin += dProcess5 * d66 * 9.0d;
+                            this.flutterEnv = d66 * 0.99996d;
+                        }
                     }
                 }
             }
@@ -560,8 +600,29 @@ final class EngineSynth {
         }
         this.pulsePos[i] = 0.0d;
         if (this.active.rotary) {
-            double idleWeight = clamp(1 - (this.rpm - 850) / 1500, 0, 1);
-            dMax *= 1 - 0.38 * idleWeight * (0.5 - 0.5 * Math.cos(this.crank * Math.PI / 360));
+            double park = clamp(1.0d - ((this.rpm - 750.0d) / 4200.0d), 0.0d, 1.0d);
+            park *= park;
+            double tip = clamp(this.throttle / 0.28d, 0.0d, 1.0d);
+            tip *= tip;
+            // Aggressive BRAP: deeper gaps, louder peaks, front-loaded syllable (video crest).
+            double closed = park * (1.0d - tip);
+            double local = this.rotaryAccentPhase / (2.0d * Math.PI);
+            if (local < 0.0d) local = 0.0d;
+            double duty = 0.52d;
+            double env = 0.0d;
+            if (local < duty) {
+                double t = local / duty;
+                // Front-load the hit, then fat body — more aggressive than a plain half-sine.
+                env = Math.sin(t * Math.PI);
+                env = env * (0.55d + 0.45d * Math.exp(-3.2d * t));
+            }
+            double accent = (1.0d - closed) + closed * (0.015d + 1.55d * env);
+            dMax *= accent;
+            // Keep burst mostly killed (cling/clang), tiny bite on the peak only.
+            d2 *= 1.0d - (0.88d * closed);
+            if (closed > 0.4d) {
+                d2 = Math.max(d2, 0.10d * env);
+            }
         }
         this.pulseAmp[i] = dMax;
         this.burst[i] = d2;

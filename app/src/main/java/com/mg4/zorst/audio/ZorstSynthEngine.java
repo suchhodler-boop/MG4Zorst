@@ -60,7 +60,9 @@ public final class ZorstSynthEngine {
         int sourceMode = style == EngineConfig.SHIFT_STYLE_ECO ? 3
                 : style == EngineConfig.SHIFT_STYLE_SPORTS ? 1
                 : style == EngineConfig.SHIFT_STYLE_LIMITER ? 2 : 0;
-        powertrain.tick(dt, now, signal.speedKmh, signal.throttle01, signal.ready, neutral, sourceMode, config.maxRpm);
+        boolean noGearbox = !EngineConfig.hasGearbox(config.gearMode);
+        powertrain.tick(dt, now, signal.speedKmh, signal.throttle01, signal.ready, neutral,
+                sourceMode, config.maxRpm, noGearbox);
     }
 
     private void prepare(EngineRenderer.State state) {
@@ -75,11 +77,23 @@ public final class ZorstSynthEngine {
         powertrain.copyTo(state);
         state.ready = signal.ready;
         state.volume = SignalState.getMasterVolume();
+        // F1 / Futuristic have no turbo path; snapshot.turbo is already forced off for them.
         state.charger = config.turbo ? (config.turboFlutter ? 2 : 1) : 0;
         state.chargerVolume = config.turboVolume / 100.0;
         state.lumpyCam = config.lumpyCam;
         state.lumpyIdle = config.lumpyIdle;
-        SignalState.setAudioDebugValues((float) powertrain.rpm(), powertrain.gear());
+        if (config.engineLayout == EngineConfig.ENGINE_F1_V10) {
+            // Approved F1 V2: map full powertrain travel (idle→maxRpm) into 3000-18500 acoustic RPM.
+            // Using maxRpm (not a fixed 5700 span) keeps pedal/speed response audible across the gauge.
+            double srcIdle = 750;
+            double srcSpan = Math.max(500, config.maxRpm - srcIdle);
+            double n = Math.max(0, Math.min(1, (state.rpm - srcIdle) / srcSpan));
+            double sn = Math.max(0, Math.min(1, (state.shiftRpm - srcIdle) / srcSpan));
+            state.rpm = 3000 + n * 15500;
+            state.shiftRpm = 3000 + sn * 15500;
+        }
+        // Cluster/debug must show the RPM the synth hears (acoustic), not pre-remap gearbox RPM.
+        SignalState.setAudioDebugValues((float) state.rpm, powertrain.gear());
         if (++debugBlocks >= 16) {
             debugBlocks = 0;
             SignalState.setAudioDebugStatus("Engine " + state.profile + " | 44100 Hz | procedural"
