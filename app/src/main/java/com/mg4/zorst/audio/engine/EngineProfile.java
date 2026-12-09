@@ -80,11 +80,11 @@ final class EngineProfile {
                 new double[]{0,144,576,288,432}, new int[]{0,0,0,0,0},
                 new double[]{0.48,0.54,0.62,0.67,0.72}, new double[]{2.35,2.45},
                 0.5,235,0.45,1.1,new double[]{105,118},new double[]{1380,1620},1.08,0.82));
-        // Two-rotor Wankel: two exhaust events per eccentric-shaft revolution.
+        // Two-rotor Wankel — fat boom chamber (BRAP), not mid rasp (cling/clang).
         add(new EngineProfile("13b", "Mazda 13B",
                 new double[]{0,180,360,540}, new int[]{0,1,0,1},
-                new double[]{0.28,0.32,0.28,0.32},new double[]{1.85,1.95},
-                0.34,155,0.9,0.95,new double[]{142,158},new double[]{1650,1980},1.22,0.78));
+                new double[]{0.22,0.36,0.24,0.34}, new double[]{2.20,2.45},
+                0.28,160,0.55,0.62,new double[]{62,82},new double[]{200,280},0.98,1.00));
         add(new EngineProfile("v8flat", "V8 Flat-Plane (Rennsport)", even(8), alternating(8), runners(8, 0.46d), new double[]{1.85d, 1.95d}, 0.15d, 215.0d, 0.3d, 1.25d, new double[]{135.0d, 148.0d}, new double[]{1750.0d, 1900.0d}, 1.35d, 0.87d));
         add(new EngineProfile("r6", "Reihen-6 (seidig)", even(6), alternating(6), runners(6, 0.6d), new double[]{2.35d, 2.45d}, 0.45d, 235.0d, 0.35d, 0.85d, new double[]{110.0d, 118.0d}, new double[]{1450.0d, 1550.0d}, 1.1d, 0.82d));
         add(new EngineProfile("r4", "Reihen-4 (Hot Hatch)", even(4), new int[]{0, 1, 0, 1}, runners(4, 0.5d), new double[]{2.1d, 2.2d}, 0.5d, 240.0d, 0.5d, 1.1d, new double[]{125.0d, 132.0d}, new double[]{1600.0d, 1700.0d}, 1.2d, 0.79d));
@@ -110,5 +110,26 @@ final class EngineProfile {
         add(new EngineProfile("r4t", "Turbo 4 Cyl", even(4), new int[]{0,1,0,1},
                 new double[]{0.36,0.42,0.39,0.45},new double[]{2.35,2.45},
                 0.48,245,0.42,1.04,new double[]{116,128},new double[]{1460,1600},1.08,0.80));
+        // F1 idle: V8-style uneven runners/lope, but milder (smoother than cross-plane V8).
+        double[] f1Fire = new double[10], f1Run = new double[10];
+        int[] f1Banks = new int[10];
+        // Compressed V8 runner contrast (~45% of muscle V8 spread) across 10 cylinders.
+        double[] f1RunShape = {0.62, 0.71, 0.55, 0.80, 0.66, 0.58, 0.75, 0.69, 0.64, 0.72};
+        double runMean = 0;
+        for (double v : f1RunShape) runMean += v;
+        runMean /= f1RunShape.length;
+        for (int n = 0; n < 10; n++) {
+            f1Fire[n] = n * 72.0d;
+            f1Banks[n] = n & 1;
+            f1Run[n] = 0.26d * (1.0d + 0.45d * ((f1RunShape[n] / runMean) - 1.0d));
+        }
+        // V8 lope is 0.20; a bit smoother for F1.
+        add(new EngineProfile("f1v10", "F1 V10", f1Fire, f1Banks, f1Run,
+                new double[]{0.94d, 0.94d * 1.045d}, 0.14d, 120.0d, 0.12d, 1.35d,
+                new double[]{360.0d, 360.0d * 1.07d}, new double[]{2750.0d, 2750.0d * 1.08d}, 1.45d, 0.78d));
+        // Futuristic uses ElectricSwellVoice; stub profile kept for id lookup only.
+        add(new EngineProfile("futuristic", "Futuristic", even(4), new int[]{0,1,0,1},
+                new double[]{0.40,0.44,0.42,0.46}, new double[]{2.40,2.50},
+                0.20,180,0.20,0.90,new double[]{90,100},new double[]{1100,1200},0.85,0.70));
     }
 }

@@ -366,6 +366,7 @@ public final class MainActivity extends Activity {
         EngineConfig.Snapshot config = EngineConfig.snapshot();
         SeekBar carVolume = addSlider(levels, "Car mode volume", Math.round(config.carVolume * 100f), 0, 500);
         SeekBar turboVolume = addSlider(levels, "Turbo volume", config.turboVolume, 0, 100);
+        turboVolume.setEnabled(EngineConfig.supportsTurbo(config.engineLayout));
         CheckBox autoOn = check("Auto start on", config.autoStartOn);
         CheckBox autoDrive = check("Auto start drive", config.autoStartDrive);
         automation.addView(autoOn, matchWrap());
@@ -400,7 +401,9 @@ public final class MainActivity extends Activity {
         mMaster = addSlider(inputs, "Volume", Math.round(SignalState.getMasterVolume() * 100f), 0, 500);
 
         EngineConfig.Snapshot config = EngineConfig.snapshot();
-        CheckBox turbo = check("Turbo", config.turbo);
+        boolean turboOk = EngineConfig.supportsTurbo(config.engineLayout);
+        CheckBox turbo = check("Turbo", turboOk && config.turbo);
+        turbo.setEnabled(turboOk);
         controls.addView(turbo, matchWrap());
         LinearLayout gears = new LinearLayout(this);
         gears.setOrientation(LinearLayout.HORIZONTAL);
@@ -410,6 +413,7 @@ public final class MainActivity extends Activity {
         gearbox.setOnClickListener(v -> showGearboxDialog());
         gears.addView(gearbox, equalButtonParams());
         turbo.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (!EngineConfig.supportsTurbo(EngineConfig.snapshot().engineLayout)) return;
             EngineConfig.setTurboEnabled(isChecked);
             EngineConfig.save(this);
         });
@@ -429,7 +433,11 @@ public final class MainActivity extends Activity {
         buttons.addView(run, equalButtonParams());
 
         Button turboTest = actionButton("Turbo Test");
-        turboTest.setOnClickListener(v -> runTurboTest());
+        turboTest.setEnabled(turboOk);
+        turboTest.setOnClickListener(v -> {
+            if (!EngineConfig.supportsTurbo(EngineConfig.snapshot().engineLayout)) return;
+            runTurboTest();
+        });
         buttons.addView(turboTest, equalButtonParams());
 
         Button stop = actionButton("Stop");
@@ -551,9 +559,11 @@ public final class MainActivity extends Activity {
                 EngineConfig.ENGINE_V8_FLAT,
                 EngineConfig.ENGINE_V8,
                 EngineConfig.ENGINE_V10,
+                EngineConfig.ENGINE_F1_V10,
                 EngineConfig.ENGINE_V12,
                 EngineConfig.ENGINE_VOLVO_5,
-                EngineConfig.ENGINE_ROTARY
+                EngineConfig.ENGINE_ROTARY,
+                EngineConfig.ENGINE_FUTURISTIC
         };
         LinearLayout enginePair = null;
         for (int i = 0; i < engineOptions.length; i++) {
@@ -572,33 +582,44 @@ public final class MainActivity extends Activity {
         }
         columns.addView(left, new LinearLayout.LayoutParams(0, -2, 1.6f));
         LinearLayout character = configColumn("Character");
-        for (int mode = 0; mode < 2; mode++) {
-            final boolean cam = mode == 1;
-            Button choice = optionButton(cam ? "Lumpy cam" : "Smooth", cam == snapshot.lumpyCam);
-            choice.setOnClickListener(v -> {
-                EngineConfig.setEngineType(!cam, cam, EngineConfig.snapshot().lumpyIdle);
+        boolean combustionCharacter = EngineConfig.supportsCombustionCharacter(snapshot.engineLayout);
+        if (combustionCharacter) {
+            for (int mode = 0; mode < 2; mode++) {
+                final boolean cam = mode == 1;
+                Button choice = optionButton(cam ? "Lumpy cam" : "Smooth", cam == snapshot.lumpyCam);
+                choice.setOnClickListener(v -> {
+                    EngineConfig.setEngineType(!cam, cam, EngineConfig.snapshot().lumpyIdle);
+                    EngineConfig.save(this);
+                    dialog.dismiss();
+                    showEngineConfigDialog();
+                });
+                character.addView(choice, matchButtonParams());
+            }
+            CheckBox idle = check("Lumpy idle", snapshot.lumpyIdle);
+            idle.setOnCheckedChangeListener((button, enabled) -> {
+                EngineConfig.Snapshot current = EngineConfig.snapshot();
+                EngineConfig.setEngineType(current.smooth, current.lumpyCam, enabled);
                 EngineConfig.save(this);
-                dialog.dismiss();
-                showEngineConfigDialog();
             });
-            character.addView(choice, matchButtonParams());
+            character.addView(idle, matchWrap());
+        } else {
+            character.addView(label("Electric swell voice", 16, TEXT), matchWrap());
+            character.addView(label("Cam / idle character N/A", 14, MUTED), matchWrap());
         }
-        CheckBox idle = check("Lumpy idle", snapshot.lumpyIdle);
-        idle.setOnCheckedChangeListener((button, enabled) -> {
-            EngineConfig.Snapshot current = EngineConfig.snapshot();
-            EngineConfig.setEngineType(current.smooth, current.lumpyCam, enabled);
-            EngineConfig.save(this);
-        });
-        character.addView(idle, matchWrap());
+        if (!EngineConfig.supportsTurbo(snapshot.engineLayout)) {
+            character.addView(label("No turbo", 16, TEXT), matchWrap());
+            character.addView(label("Turbo and flutter are unavailable for this engine", 14, MUTED), matchWrap());
+        }
         character.addView(label("Maximum RPM", 16, TEXT), matchWrap());
         LinearLayout rpm = new LinearLayout(this);
         final int[] limit = {snapshot.maxRpm};
+        final int rpmCeiling = snapshot.engineLayout == EngineConfig.ENGINE_F1_V10 ? 19000 : 12000;
         TextView rpmValue = label(String.valueOf(limit[0]), 20, TEXT);
         rpmValue.setGravity(Gravity.CENTER);
         Button minus = actionButton("-");
         Button plus = actionButton("+");
         minus.setOnClickListener(v -> { limit[0] = Math.max(3000, limit[0] - 500); rpmValue.setText(String.valueOf(limit[0])); EngineConfig.setMaxRpm(limit[0]); EngineConfig.save(this); });
-        plus.setOnClickListener(v -> { limit[0] = Math.min(12000, limit[0] + 500); rpmValue.setText(String.valueOf(limit[0])); EngineConfig.setMaxRpm(limit[0]); EngineConfig.save(this); });
+        plus.setOnClickListener(v -> { limit[0] = Math.min(rpmCeiling, limit[0] + 500); rpmValue.setText(String.valueOf(limit[0])); EngineConfig.setMaxRpm(limit[0]); EngineConfig.save(this); });
         rpm.addView(minus, equalButtonParams());
         rpm.addView(rpmValue, new LinearLayout.LayoutParams(0, 64, 1));
         rpm.addView(plus, equalButtonParams());
@@ -608,7 +629,7 @@ public final class MainActivity extends Activity {
         scroll.addView(columns);
         panel.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                456));
+                520));
 
         Button close = actionButton("Close");
         close.setOnClickListener(v -> dialog.dismiss());
@@ -619,18 +640,32 @@ public final class MainActivity extends Activity {
     private void showGearboxDialog() {
         EngineConfig.load(this);
         final Dialog dialog = new Dialog(this);
-        LinearLayout panel = dialogPanel("GEARBOX", "6-speed automatic");
         EngineConfig.Snapshot snapshot = EngineConfig.snapshot();
+        boolean boxed = EngineConfig.hasGearbox(snapshot.gearMode);
+        LinearLayout panel = dialogPanel("GEARBOX", boxed ? "6-speed automatic" : "No gearbox / direct drive");
         ScrollView scroll = new ScrollView(this);
         LinearLayout choices = new LinearLayout(this);
         choices.setOrientation(LinearLayout.VERTICAL);
+
+        Button none = optionButton("No gearbox", !boxed);
+        none.setOnClickListener(v -> {
+            EngineConfig.setGears(0);
+            EngineConfig.setFollowDriveMode(false);
+            EngineConfig.save(this);
+            dialog.dismiss();
+            showGearboxDialog();
+        });
+        choices.addView(none, matchButtonParams());
+
         int[] modes = {EngineConfig.SHIFT_STYLE_ECO, EngineConfig.SHIFT_STYLE_NORMAL,
                 EngineConfig.SHIFT_STYLE_SPORTS, EngineConfig.SHIFT_STYLE_LIMITER};
         String[] names = {"Early", "Normal", "Sport", "Hold to limiter"};
         for (int i = 0; i < modes.length; i++) {
             final int mode = modes[i];
-            Button choice = optionButton(names[i], snapshot.shiftStyle == mode);
+            boolean selected = boxed && snapshot.shiftStyle == mode;
+            Button choice = optionButton(names[i], selected);
             choice.setOnClickListener(v -> {
+                EngineConfig.setGears(6);
                 EngineConfig.setShiftStyle(mode);
                 EngineConfig.setFollowDriveMode(false);
                 EngineConfig.save(this);
@@ -639,14 +674,19 @@ public final class MainActivity extends Activity {
             });
             choices.addView(choice, matchButtonParams());
         }
-        CheckBox follow = check("Follow car drive mode", snapshot.followDriveMode);
+        CheckBox follow = check("Follow car drive mode", snapshot.followDriveMode && boxed);
+        follow.setEnabled(boxed);
         follow.setOnCheckedChangeListener((button, enabled) -> {
+            if (!EngineConfig.hasGearbox(EngineConfig.snapshot().gearMode)) return;
             EngineConfig.setFollowDriveMode(enabled);
             EngineConfig.save(this);
         });
         choices.addView(follow, matchWrap());
+        if (!boxed) {
+            choices.addView(label("Continuous RPM from speed and pedal. No shift sounds.", 14, MUTED), matchWrap());
+        }
         scroll.addView(choices);
-        panel.addView(scroll, new LinearLayout.LayoutParams(-1, 360));
+        panel.addView(scroll, new LinearLayout.LayoutParams(-1, 420));
         Button close = actionButton("Close");
         close.setOnClickListener(v -> dialog.dismiss());
         panel.addView(close, centeredButtonParams());
@@ -656,24 +696,36 @@ public final class MainActivity extends Activity {
     private void showTurboDialog() {
         EngineConfig.load(this);
         final Dialog dialog = new Dialog(this);
-        LinearLayout panel = dialogPanel("TURBO", "Boost sound settings");
         EngineConfig.Snapshot snapshot = EngineConfig.snapshot();
+        boolean turboOk = EngineConfig.supportsTurbo(snapshot.engineLayout);
+        LinearLayout panel = dialogPanel("TURBO",
+                turboOk ? "Boost sound settings" : "Not available for " + EngineConfig.engineName(snapshot.engineLayout));
 
-        CheckBox turbo = check("Turbo", snapshot.turbo);
+        if (!turboOk) {
+            panel.addView(label("No turbo on F1 V10 or Futuristic.", 16, TEXT), matchWrap());
+            panel.addView(label("Switch to another engine to enable turbo and flutter.", 14, MUTED), matchWrap());
+        }
+
+        CheckBox turbo = check("Turbo", turboOk && snapshot.turbo);
+        turbo.setEnabled(turboOk);
         turbo.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (!EngineConfig.supportsTurbo(EngineConfig.snapshot().engineLayout)) return;
             EngineConfig.setTurboEnabled(isChecked);
             EngineConfig.save(this);
         });
         panel.addView(turbo, matchWrap());
 
-        CheckBox flutter = check("Flutter on lift-off", snapshot.turboFlutter);
+        CheckBox flutter = check("Flutter on lift-off", turboOk && snapshot.turboFlutter);
+        flutter.setEnabled(turboOk);
         flutter.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (!EngineConfig.supportsTurbo(EngineConfig.snapshot().engineLayout)) return;
             EngineConfig.setTurboFlutter(isChecked);
             EngineConfig.save(this);
         });
         panel.addView(flutter, matchWrap());
 
-        addSlider(panel, "Turbo volume", snapshot.turboVolume, 0, 100);
+        SeekBar volume = addSlider(panel, "Turbo volume", snapshot.turboVolume, 0, 100);
+        volume.setEnabled(turboOk);
 
         Button close = actionButton("Close");
         close.setOnClickListener(v -> dialog.dismiss());
@@ -983,7 +1035,9 @@ public final class MainActivity extends Activity {
         EngineConfig.Snapshot config = EngineConfig.snapshot();
         if (mCurrentEngine != null) {
             mCurrentEngine.setText(EngineConfig.engineName(config.engineLayout));
-            mEngineSummary.setText(config.maxRpm + " RPM limit  /  " + (config.turbo ? "Turbo" : "Naturally aspirated"));
+            String aspiration = !EngineConfig.supportsTurbo(config.engineLayout) ? "No turbo"
+                    : config.turbo ? "Turbo" : "Naturally aspirated";
+            mEngineSummary.setText(config.maxRpm + " RPM limit  /  " + aspiration);
         }
         String mode = mRunning ? (mManualMode ? "Running - test" : "Running - car") : "Stopped";
         if (config.autoStartDrive) mode += " / auto drive";
