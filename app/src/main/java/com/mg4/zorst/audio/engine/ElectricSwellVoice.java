@@ -4,7 +4,8 @@ package com.mg4.zorst.audio.engine;
 final class ElectricSwellVoice {
     private static final int RATE = 44100;
     private static final double TAU = 2 * Math.PI;
-    private static final double GAIN = 0.3412;
+    // Doubled for car head-unit level (v0.1.103); was 0.3412 and too quiet in cabin.
+    private static final double GAIN = 0.6824;
     private final Biquad high = new Biquad(), low = new Biquad(), sideHigh = new Biquad();
     private final AllPass space = new AllPass();
     private double carrier, field, flux, effort, amplitude, center, side;
