@@ -69,9 +69,25 @@ public final class ZorstService extends Service {
         EngineConfig.load(this);
         EngineConfig.Snapshot config = EngineConfig.snapshot();
         DiagnosticLogger.configure(this, config.loggingEnabled, config.verboseLogging);
+        // Emulator assess: reset forced output preference to system default (car untouched).
+        if (isEmulator()) {
+            com.mg4.zorst.audio.AudioOutputDevices.select(this, null);
+            DiagnosticLogger.log("service", "emulator audio: system default output");
+        }
         DiagnosticLogger.log("service", "created");
         createNotificationChannel();
         mSignalProvider.init(this);
+    }
+
+    private static boolean isEmulator() {
+        String fingerprint = android.os.Build.FINGERPRINT;
+        String product = android.os.Build.PRODUCT;
+        String model = android.os.Build.MODEL;
+        String hardware = android.os.Build.HARDWARE;
+        return (fingerprint != null && (fingerprint.startsWith("generic") || fingerprint.contains("emulator")))
+                || (product != null && (product.contains("sdk") || product.contains("emulator") || product.contains("vbox")))
+                || (model != null && (model.contains("Emulator") || model.contains("Android SDK")))
+                || (hardware != null && (hardware.contains("ranchu") || hardware.contains("goldfish")));
     }
 
     @Override

@@ -4,8 +4,8 @@ package com.mg4.zorst.audio.engine;
 final class ElectricSwellVoice {
     private static final int RATE = 44100;
     private static final double TAU = 2 * Math.PI;
-    // Doubled for car head-unit level (v0.1.103); was 0.3412 and too quiet in cabin.
-    private static final double GAIN = 0.6824;
+    // Intrinsic peak before master (0..5) * 0.65 — sized for cabin vs combustion path.
+    private static final double GAIN = 2.85;
     private final Biquad high = new Biquad(), low = new Biquad(), sideHigh = new Biquad();
     private final AllPass space = new AllPass();
     private double carrier, field, flux, effort, amplitude, center, side;
@@ -19,20 +19,22 @@ final class ElectricSwellVoice {
         master = gate = 0;
     }
 
-    void render(short[] leftRight, int frames, double targetEffort, double volume01, boolean ready) {
+    /** @param volume production master 0..5 (same scale as EngineSynth / F1). */
+    void render(short[] leftRight, int frames, double targetEffort, double volume, boolean ready) {
         for (int n = 0; n < frames; n++) {
-            tick(clamp(targetEffort));
-            master += (clamp(volume01) - master) * .0004;
+            tick(clamp01(targetEffort));
+            // Match combustion: 0.65 * volume. Do NOT clamp to 1 — that froze loudness at car volume 2.
+            master += (clampVol(volume) - master) * .0004;
             gate += ((ready ? 1 : 0) - gate) * .0005;
-            double level = master * gate;
-            leftRight[n * 2] = pcm(left() * level);
-            leftRight[n * 2 + 1] = pcm(right() * level);
+            double level = 0.65 * master * gate;
+            leftRight[n * 2] = pcm(Math.tanh(left() * level));
+            leftRight[n * 2 + 1] = pcm(Math.tanh(right() * level));
         }
     }
 
     private void tick(double target) {
         effort += (target - effort) * .0005;
-        amplitude += (.085 + .23 * Math.sqrt(effort) - amplitude) * .0004;
+        amplitude += (.18 + .42 * Math.sqrt(effort) - amplitude) * .0004;
         double hz = 58 + 42 * effort;
         carrier = wrap(carrier + TAU * hz / RATE);
         field = wrap(field + TAU * hz * 1.419 / RATE);
@@ -52,7 +54,9 @@ final class ElectricSwellVoice {
         return x;
     }
 
-    private static double clamp(double x) { return Math.max(0, Math.min(1, x)); }
+    private static double clamp01(double x) { return Math.max(0, Math.min(1, x)); }
+
+    private static double clampVol(double x) { return Math.max(0, Math.min(5, x)); }
 
     private static short pcm(double x) {
         if (!Double.isFinite(x)) return 0;

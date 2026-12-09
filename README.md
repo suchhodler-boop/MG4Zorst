@@ -18,6 +18,13 @@ Support is confirmed for:
 Expected to work on all other MG4 models, but compatibility outside the versions
 listed above has not yet been confirmed.
 
+## Version 0.1.111
+
+- Added Diesel I6, Flat 6, Twin Turbo V8 and Futuristic B
+- Louder Futuristic A cabin volume
+- Futuristic B multi-layer field that responds to throttle
+- Engine selector fits without scrolling
+
 ## Version 0.1.103
 
 - Doubled Futuristic Motor volume
@@ -61,9 +68,9 @@ listed above has not yet been confirmed.
 
 ## Engines And Audio
 
-Inline 3, Inline 4 Hot Hatch, Turbo 4 Cyl, Flat 4 Boxer, Inline 6, V6,
-Volvo 2.5 Inline 5, V8 flat-plane, V8 cross-plane, V10, V12, Mazda 13B,
-F1 V10 and Futuristic Motor.
+Inline 3, Inline 4 Hot Hatch, Turbo 4 Cyl, Flat 4 Boxer, Inline 6, Diesel I6,
+Flat 6, V6, Volvo 2.5 Inline 5, V8 flat-plane, V8 cross-plane, Twin Turbo V8,
+V10, V12, Mazda 13B, F1 V10, Futuristic Motor and Futuristic B.
 
 The procedural renderer and six-speed powertrain live in the `audio/engine` package. The V6 has six evenly spaced firing events and separate
 bank exhaust paths. Turbo 4 has its own exhaust profile and uses the existing
@@ -95,7 +102,7 @@ Use the Android SDK with platform 28 and a compatible JDK:
 .\tools\sign_release.ps1
 ```
 
-Output: `app/build/outputs/apk/release/MG4Zorst-0.1.103-platform-signed.apk`.
+Output: `app/build/outputs/apk/release/MG4Zorst-0.1.111-platform-signed.apk`.
 The release uses the existing platform key and v1 signing for the MG head unit.
 The APK does not package engine WAV/RAW banks or a native engine-sim core.
 

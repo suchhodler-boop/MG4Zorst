@@ -10,6 +10,7 @@ public final class SignalState {
     private static DriveSignal sSignal = new DriveSignal(0f, 0f, 0f, true);
     private static float sMasterVolume = 2f;
     private static float sCharacter = 0.55f;
+    // Assistance matches the earlier working emulator/car assess path.
     private static int sAudioRoute = AUDIO_ROUTE_ASSISTANCE;
     private static String sTelemetryStatus = "Telemetry: waiting";
     private static String sAudioDebugStatus = "Audio: waiting";

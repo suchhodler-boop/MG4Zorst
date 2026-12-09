@@ -8,6 +8,7 @@ final class EngineProfile {
     static final Map<String, EngineProfile> ALL = new LinkedHashMap();
     static final EngineProfile DEFAULT = add(new EngineProfile("v8", "V8 Cross-Plane (US-Muscle)", even(8), new int[]{0, 1, 0, 1, 1, 0, 1, 0}, new double[]{0.62d, 0.71d, 0.55d, 0.8d, 0.66d, 0.58d, 0.75d, 0.69d}, new double[]{2.55d, 2.85d}, 0.2d, 230.0d, 1.0d, 1.0d, new double[]{92.0d, 104.0d}, new double[]{1150.0d, 1290.0d}, 1.0d, 1.0d));
     final boolean rotary;
+    final boolean diesel;
     final int[] bank;
     final double bark;
     final double brightness;
@@ -25,6 +26,7 @@ final class EngineProfile {
 
     private EngineProfile(String str, String str2, double[] dArr, int[] iArr, double[] dArr2, double[] dArr3, double d, double d2, double d3, double d4, double[] dArr4, double[] dArr5, double d5, double d6) {
         this.rotary = str.equals("13b");
+        this.diesel = str.equals("dieseli6");
         this.id = str;
         this.name = str2;
         this.fireAngle = dArr;
@@ -129,6 +131,23 @@ final class EngineProfile {
                 new double[]{360.0d, 360.0d * 1.07d}, new double[]{2750.0d, 2750.0d * 1.08d}, 1.45d, 0.78d));
         // Futuristic uses ElectricSwellVoice; stub profile kept for id lookup only.
         add(new EngineProfile("futuristic", "Futuristic", even(4), new int[]{0,1,0,1},
+                new double[]{0.40,0.44,0.42,0.46}, new double[]{2.40,2.50},
+                0.20,180,0.20,0.90,new double[]{90,100},new double[]{1100,1200},0.85,0.70));
+        // Diesel inline-six: low thump, metallic knock, short rev ceiling character.
+        add(new EngineProfile("dieseli6", "Diesel Inline 6", even(6), new int[]{0,0,0,0,0,0},
+                new double[]{0.68,0.74,0.71,0.78,0.70,0.76}, new double[]{2.85,2.95},
+                0.55,290,0.42,1.35,new double[]{58,72},new double[]{420,560},0.58,0.92));
+        // Flat-six / boxer-six: opposing banks, bright mid howl.
+        add(new EngineProfile("flat6", "Flat 6", even(6), alternating(6),
+                new double[]{0.40,0.78,0.44,0.82,0.48,0.86}, new double[]{2.15,2.15},
+                0.35,225,0.28,1.15,new double[]{118,128},new double[]{1680,1820},1.28,0.86));
+        // Twin-turbo cross-plane V8: darker muscle boom with turbo-oriented exhaust.
+        add(new EngineProfile("v8tt", "Twin Turbo V8",
+                even(8), new int[]{0,1,0,1,1,0,1,0},
+                new double[]{0.58,0.68,0.52,0.76,0.62,0.55,0.72,0.66}, new double[]{2.70,2.95},
+                0.18,240,0.22,1.08,new double[]{78,90},new double[]{980,1120},0.88,1.05));
+        // Futuristic B uses SciFiFieldVoice; stub for id lookup only.
+        add(new EngineProfile("futuristicb", "Futuristic B", even(4), new int[]{0,1,0,1},
                 new double[]{0.40,0.44,0.42,0.46}, new double[]{2.40,2.50},
                 0.20,180,0.20,0.90,new double[]{90,100},new double[]{1100,1200},0.85,0.70));
     }
