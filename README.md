@@ -18,6 +18,10 @@ Support is confirmed for:
 Expected to work on all other MG4 models, but compatibility outside the versions
 listed above has not yet been confirmed.
 
+## Version 0.1.102
+
+- Added boost guage when turbo engine is enabled
+
 ## Version 0.1.101
 
 - Added F1 V10
@@ -87,7 +91,7 @@ Use the Android SDK with platform 28 and a compatible JDK:
 .\tools\sign_release.ps1
 ```
 
-Output: `app/build/outputs/apk/release/MG4Zorst-0.1.101-platform-signed.apk`.
+Output: `app/build/outputs/apk/release/MG4Zorst-0.1.102-platform-signed.apk`.
 The release uses the existing platform key and v1 signing for the MG head unit.
 The APK does not package engine WAV/RAW banks or a native engine-sim core.
 
