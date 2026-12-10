@@ -146,8 +146,8 @@ final class EngineProfile {
                 even(8), new int[]{0,1,0,1,1,0,1,0},
                 new double[]{0.58,0.68,0.52,0.76,0.62,0.55,0.72,0.66}, new double[]{2.70,2.95},
                 0.18,240,0.22,1.08,new double[]{78,90},new double[]{980,1120},0.88,1.05));
-        // Futuristic B uses SciFiFieldVoice; stub for id lookup only.
-        add(new EngineProfile("futuristicb", "Futuristic B", even(4), new int[]{0,1,0,1},
+        // Futuristic 2 uses SciFiFieldVoice; stub for id lookup only.
+        add(new EngineProfile("futuristicb", "Futuristic 2", even(4), new int[]{0,1,0,1},
                 new double[]{0.40,0.44,0.42,0.46}, new double[]{2.40,2.50},
                 0.20,180,0.20,0.90,new double[]{90,100},new double[]{1100,1200},0.85,0.70));
     }

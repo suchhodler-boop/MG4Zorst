@@ -32,7 +32,7 @@ public final class EngineConfig {
     private static final String[] ENGINE_NAMES = {
             "Inline 3", "I4 Hot Hatch", "Flat 4", "Inline 6", "V8 Flat", "V8 Cross",
             "V10", "V12", "Mazda 13B", "Volvo I5", "V6", "Turbo 4", "F1 V10", "Futuristic",
-            "Diesel I6", "Flat 6", "TT V8", "Futuristic B"
+            "Diesel I6", "Flat 6", "TT V8", "Futuristic 2"
     };
     public static final int TURBO_HAIR_DRYER = 0;
     public static final int TURBO_REALISTIC = 1;
@@ -84,7 +84,7 @@ public final class EngineConfig {
     private static final float[][] sShiftSpeeds = new float[7][6];
     private static boolean sAutoStartOn = false;
     private static boolean sAutoStartDrive = false;
-    private static float sCarVolume = 2f;
+    private static final float[] sEngineVolume = new float[ENGINE_COUNT];
     private static boolean sLoggingEnabled = false;
     private static boolean sVerboseLogging = false;
 
@@ -145,7 +145,12 @@ public final class EngineConfig {
             sEarlyShiftRangePercent = clampPercent(p.getInt("early_shift_range_percent", 70), 35, 100);
             sAutoStartOn = p.getBoolean("auto_start_on", false);
             sAutoStartDrive = p.getBoolean("auto_start_drive", false);
-            sCarVolume = Math.max(0, Math.min(5, p.getFloat("synth_volume", p.getFloat("car_volume", 0.65f) == 0 ? 0 : 2f)));
+            float legacyVolume = Math.max(0, Math.min(5,
+                    p.getFloat("synth_volume", p.getFloat("car_volume", 0.65f) == 0 ? 0 : 2f)));
+            for (int i = 0; i < ENGINE_COUNT; i++) {
+                sEngineVolume[i] = Math.max(0, Math.min(5,
+                        p.getFloat(key("engine_volume", i), legacyVolume)));
+            }
             sLoggingEnabled = p.getBoolean("logging_enabled", false);
             sVerboseLogging = p.getBoolean("verbose_logging", false);
             int[] gearModes = {4, 5, 6};
@@ -181,6 +186,7 @@ public final class EngineConfig {
                 e.putInt(key("synth_max_rpm", i), sMaxRpm[i]);
                 e.putInt(key("output_gain_adjust", i), sOutputGainAdjust[i]);
                 e.putInt(key("limiter_adjust", i), sLimiterAdjust[i]);
+                e.putFloat(key("engine_volume", i), sEngineVolume[i]);
             }
             e.putBoolean("turbo", sTurbo);
             e.putBoolean("turbo4_enabled", sTurbo4);
@@ -198,8 +204,9 @@ public final class EngineConfig {
             e.putInt("early_shift_range_percent", sEarlyShiftRangePercent);
             e.putBoolean("auto_start_on", sAutoStartOn);
             e.putBoolean("auto_start_drive", sAutoStartDrive);
-            e.putFloat("car_volume", sCarVolume);
-            e.putFloat("synth_volume", sCarVolume);
+            float currentVolume = sEngineVolume[clampEngineLayout(sEngineLayout)];
+            e.putFloat("car_volume", currentVolume);
+            e.putFloat("synth_volume", currentVolume);
             e.remove("synth_cabin");
             e.remove("soundsim_cabin");
             e.putBoolean("synth_follow_drive", sFollowDriveMode);
@@ -255,7 +262,7 @@ public final class EngineConfig {
                     shiftCopyForMode(sGearMode),
                     sAutoStartOn,
                     sAutoStartDrive,
-                    sCarVolume,
+                    sEngineVolume[engine],
                     sLoggingEnabled,
                     sVerboseLogging);
         }
@@ -421,7 +428,7 @@ public final class EngineConfig {
 
     public static void setCarVolume(float carVolume) {
         synchronized (LOCK) {
-            sCarVolume = Math.max(0, Math.min(5, carVolume));
+            sEngineVolume[clampEngineLayout(sEngineLayout)] = Math.max(0, Math.min(5, carVolume));
         }
     }
 
@@ -529,6 +536,7 @@ public final class EngineConfig {
             sMaxRpm[i] = defaultMaxRpm(i);
             sOutputGainAdjust[i] = 0;
             sLimiterAdjust[i] = 0;
+            sEngineVolume[i] = 2f;
         }
     }
 

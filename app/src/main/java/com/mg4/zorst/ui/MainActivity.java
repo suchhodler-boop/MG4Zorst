@@ -574,15 +574,21 @@ public final class MainActivity extends Activity {
             if (i % 3 == 0) { engineRow = new LinearLayout(this); left.addView(engineRow, matchWrap()); }
             final int engine = engineOptions[i];
             Button b = optionButton(EngineConfig.engineName(engine), snapshot.engineLayout == engine);
-            b.setTextSize(13f);
+            b.setTextSize(19f);
+            b.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD));
+            b.setPadding(8, 10, 8, 10);
             b.setOnClickListener(v -> {
                 EngineConfig.setEngineLayout(engine);
                 EngineConfig.save(this);
+                if (!mManualMode) {
+                    SignalState.setMasterVolume(EngineConfig.snapshot().carVolume);
+                }
+                updateStatus();
                 dialog.dismiss();
                 showEngineConfigDialog();
             });
-            LinearLayout.LayoutParams engineCell = new LinearLayout.LayoutParams(0, 48, 1);
-            engineCell.setMargins(3, 3, 3, 3);
+            LinearLayout.LayoutParams engineCell = new LinearLayout.LayoutParams(0, 72, 1);
+            engineCell.setMargins(4, 4, 4, 4);
             engineRow.addView(b, engineCell);
         }
         columns.addView(left, new LinearLayout.LayoutParams(0, -2, 1.85f));
@@ -609,7 +615,7 @@ public final class MainActivity extends Activity {
             character.addView(idle, matchWrap());
         } else {
             String voiceLabel = snapshot.engineLayout == EngineConfig.ENGINE_FUTURISTIC_B
-                    ? "BMW multi-layer (pedal opens field)" : "Electric swell voice";
+                    ? "Futuristic 2" : "Electric swell voice";
             character.addView(label(voiceLabel, 16, TEXT), matchWrap());
             character.addView(label("Cam / idle character N/A", 14, MUTED), matchWrap());
         }
@@ -617,6 +623,10 @@ public final class MainActivity extends Activity {
             character.addView(label("No turbo", 16, TEXT), matchWrap());
             character.addView(label("Turbo and flutter are unavailable for this engine", 14, MUTED), matchWrap());
         }
+        // Same 0..500 scale as Startup; stored per selected engine.
+        String engineVolumeLabel = EngineConfig.engineName(snapshot.engineLayout) + ": Car Volume";
+        character.addView(label("This slider sets and saves volume for this specific engine", 13, MUTED), matchWrap());
+        addSlider(character, engineVolumeLabel, Math.round(snapshot.carVolume * 100f), 0, 500);
         character.addView(label("Maximum RPM", 16, TEXT), matchWrap());
         LinearLayout rpm = new LinearLayout(this);
         final int[] limit = {snapshot.maxRpm};
@@ -952,7 +962,7 @@ public final class MainActivity extends Activity {
             public void onProgressChanged(SeekBar seekBar, int valueProgress, boolean fromUser) {
                 int actual = min + valueProgress;
                 value.setText(String.format(Locale.US, "%s: %d", name, actual));
-                if ("Car mode volume".equals(name)) {
+                if ("Car mode volume".equals(name) || name.endsWith(": Car Volume")) {
                     EngineConfig.setCarVolume(actual / 100f);
                     EngineConfig.save(MainActivity.this);
                     if (!mManualMode) {
