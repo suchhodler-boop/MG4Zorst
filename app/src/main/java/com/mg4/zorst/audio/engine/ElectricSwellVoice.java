@@ -4,8 +4,9 @@ package com.mg4.zorst.audio.engine;
 final class ElectricSwellVoice {
     private static final int RATE = 44100;
     private static final double TAU = 2 * Math.PI;
-    // Intrinsic peak before master (0..5) * 0.65 — sized for cabin vs combustion path.
-    private static final double GAIN = 2.85;
+    // Approved study A was 0.3412; 0.6824 is the cabin-doubled value from v0.1.103.
+    // Do not stack another intrinsic boost on top of master 0..5 * 0.65.
+    private static final double GAIN = 0.6824;
     private final Biquad high = new Biquad(), low = new Biquad(), sideHigh = new Biquad();
     private final AllPass space = new AllPass();
     private double carrier, field, flux, effort, amplitude, center, side;
@@ -34,7 +35,8 @@ final class ElectricSwellVoice {
 
     private void tick(double target) {
         effort += (target - effort) * .0005;
-        amplitude += (.18 + .42 * Math.sqrt(effort) - amplitude) * .0004;
+        // Approved Electric Swell A envelope (not the louder v0.1.111 experiment).
+        amplitude += (.085 + .23 * Math.sqrt(effort) - amplitude) * .0004;
         double hz = 58 + 42 * effort;
         carrier = wrap(carrier + TAU * hz / RATE);
         field = wrap(field + TAU * hz * 1.419 / RATE);

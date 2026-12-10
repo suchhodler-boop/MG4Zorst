@@ -1,7 +1,7 @@
 package com.mg4.zorst.audio.engine;
 
 /**
- * Futuristic B — BMW PF0008387 multi-layer field.
+ * Futuristic 2 — multi-layer field voice.
  *
  * One fused propulsion sound (not two engines):
  *   body   = deep low stack (~45–100 Hz) that carries most energy

@@ -1,6 +1,6 @@
-MG4Zorst v0.1.111
+MG4Zorst v0.1.113
 
-- Added Diesel I6, Flat 6, Twin Turbo V8 and Futuristic B
-- Louder Futuristic A cabin volume
-- Futuristic B multi-layer field that responds to throttle
-- Engine selector fits without scrolling
+- Larger, bolder engine selector buttons
+- Per-engine car volume slider that saves for each engine
+- Fixed Futuristic motor being too loud
+- Renamed Futuristic B to Futuristic 2
