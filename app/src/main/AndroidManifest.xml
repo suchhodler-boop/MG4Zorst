@@ -2,6 +2,8 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:sharedUserId="android.uid.system">
 
+    <permission android:name="com.mg4.zorst.permission.CONTROL" android:protectionLevel="signature" />
+    <uses-permission android:name="com.mg4.zorst.permission.CONTROL" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
@@ -46,6 +48,22 @@
         <receiver android:name=".ui.UpdateInstaller" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver android:name=".service.ControlReceiver"
+            android:exported="true"
+            android:permission="com.mg4.zorst.permission.CONTROL">
+            <intent-filter>
+                <action android:name="com.mg4.zorst.action.START" />
+                <action android:name="com.mg4.zorst.action.STOP" />
+                <action android:name="com.mg4.zorst.action.TOGGLE" />
+                <action android:name="com.mg4.zorst.action.GET_STATE" />
+                <action android:name="com.mg4.zorst.action.SET_ENGINE" />
+                <action android:name="com.mg4.zorst.action.SET_INDUCTION" />
+                <action android:name="com.mg4.zorst.action.SET_OVERRUN" />
+                <action android:name="com.mg4.zorst.action.SET_VOLUME" />
+                <action android:name="com.mg4.zorst.action.SET_PROFILES" />
             </intent-filter>
         </receiver>
 

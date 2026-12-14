@@ -39,6 +39,7 @@ import android.widget.Toast;
 import com.mg4.zorst.diagnostics.DiagnosticLogger;
 import com.mg4.zorst.audio.AudioOutputDevices;
 import com.mg4.zorst.service.ZorstService;
+import com.mg4.zorst.service.ControlReceiver;
 import com.mg4.zorst.telemetry.DriveSignal;
 import com.mg4.zorst.telemetry.EngineConfig;
 import com.mg4.zorst.telemetry.SignalState;
@@ -58,7 +59,7 @@ import java.util.Locale;
 public final class MainActivity extends Activity {
     private static final int REQUEST_WRITE_STORAGE_FOR_UPDATE = 41;
     private static final int REQUEST_WRITE_STORAGE_FOR_LOG = 42;
-    private static final String FALLBACK_VERSION = "0.2.9";
+    private static final String FALLBACK_VERSION = "0.2.10";
     private static final java.util.concurrent.atomic.AtomicBoolean updating = new java.util.concurrent.atomic.AtomicBoolean();
     private static final String PUBLISHED_VERSION_PREFIX = "Published version: ";
     private static final String RELEASES_LATEST_URL = "https://api.github.com/repos/suchhodler-boop/MG4Zorst/releases/latest";
@@ -466,6 +467,9 @@ public final class MainActivity extends Activity {
             EngineConfig.save(this);
         });
         automation.addView(sounds, matchWrap());
+        CheckBox remote = check("Allow external app control", ControlReceiver.enabled(this));
+        remote.setOnCheckedChangeListener((v, checked) -> ControlReceiver.setEnabled(this, checked));
+        automation.addView(remote, matchWrap());
 
         CompoundButton.OnCheckedChangeListener listener = (buttonView, isChecked) -> {
             EngineConfig.setAutoStart(autoOn.isChecked(), autoDrive.isChecked());
@@ -1558,6 +1562,9 @@ public final class MainActivity extends Activity {
                     : config.inductionMode == EngineConfig.SUPERCHARGER ? "Supercharged" : config.turbo ? "Turbo" : "Naturally aspirated";
             mEngineSummary.setText(config.maxRpm + " RPM limit  /  " + aspiration + (config.profileIndex < 0 ? "" : "  /  " + PROFILES[config.profileIndex] + " profile"));
         }
+        mRunning = ZorstService.playing();
+        if (mRunning) mManualMode = ZorstService.testing();
+        ControlReceiver.publish(this, config, false);
         String mode = mRunning ? (mManualMode ? "Running - test" : "Running - car") : "Stopped";
         if (config.autoStartDrive) mode += " / auto drive";
         else if (config.autoStartOn) mode += " / auto on";
