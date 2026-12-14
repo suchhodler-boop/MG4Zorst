@@ -17,6 +17,10 @@ public final class ZorstSynthEngine {
     private long offlineClock = 1_000_000_000L;
     private EngineSequence sequence;
     private boolean stopping;
+    private EngineConfig.Snapshot audible;
+    private int fadeStep = 8;
+    private double liftTime = -1;
+    private boolean liftArmed;
 
     void setSequence(EngineSequence sequence) { this.sequence = sequence; }
     void setStopping(boolean stopping) { this.stopping = stopping; }
@@ -72,6 +76,7 @@ public final class ZorstSynthEngine {
                 : style == EngineConfig.SHIFT_STYLE_SPORTS ? 1
                 : style == EngineConfig.SHIFT_STYLE_LIMITER ? 2 : 0;
         boolean noGearbox = !EngineConfig.hasGearbox(config.gearMode);
+        powertrain.setGearCount(config.gearMode);
         powertrain.tick(dt, now, signal.speedKmh, signal.throttle01, signal.ready, neutral,
                 sourceMode, config.maxRpm, noGearbox);
     }
@@ -84,11 +89,40 @@ public final class ZorstSynthEngine {
             offlineClock += Math.round(dt * 1e9);
             tick(dt, offlineClock);
         }
+        // Ramp across the change instead of running two renderers on the head unit.
+        if (audible != null && (config.profileIndex != audible.profileIndex
+                || config.engineLayout != audible.engineLayout) && fadeStep > 0) {
+            fadeStep--;
+            config = audible;
+            liftTime = -1;
+            liftArmed = false;
+        } else {
+            audible = config;
+            fadeStep = Math.min(8, fadeStep + 1);
+        }
         state.profile = EngineConfig.engineProfileName(config.engineLayout);
         powertrain.copyTo(state);
         state.maxRpm = config.maxRpm;
         state.ready = signal.ready;
-        state.volume = SignalState.getMasterVolume();
+        state.volume = SignalState.getMasterVolume() * fadeStep / 8.0;
+        state.overrunStyle = config.overrunStyle;
+        // Regen telemetry is intermittent. One full lift starts a continuous window;
+        // only a fresh pedal application can arm the next one.
+        if (!signal.ready || stopping || config.overrunStyle == 0) {
+            liftTime = -1;
+            liftArmed = false;
+        } else if (signal.throttle01 > .035f) {
+            liftTime = -1;
+            if (signal.throttle01 > .12f) liftArmed = true;
+        } else {
+            if (liftArmed && state.rpm > 2000) liftTime = 0;
+            liftArmed = false;
+            if (liftTime >= 0 && liftTime < 2.5 && state.rpm > 1500) {
+                state.overrun = true;
+                state.overrunTime = liftTime;
+                liftTime += EngineRenderer.BLOCK / (double) EngineRenderer.RATE;
+            } else liftTime = -1;
+        }
         boolean blower = config.inductionMode == EngineConfig.SUPERCHARGER;
         state.charger = blower ? 3 : config.turbo ? (config.blowoffStyle == 0 ? 1 : 2) : 0;
         state.blowoffStyle = config.blowoffStyle;

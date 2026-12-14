@@ -58,7 +58,8 @@ import java.util.Locale;
 public final class MainActivity extends Activity {
     private static final int REQUEST_WRITE_STORAGE_FOR_UPDATE = 41;
     private static final int REQUEST_WRITE_STORAGE_FOR_LOG = 42;
-    private static final String FALLBACK_VERSION = "0.1.100";
+    private static final String FALLBACK_VERSION = "0.2.8";
+    private static final java.util.concurrent.atomic.AtomicBoolean updating = new java.util.concurrent.atomic.AtomicBoolean();
     private static final String PUBLISHED_VERSION_PREFIX = "Published version: ";
     private static final String RELEASES_LATEST_URL = "https://api.github.com/repos/suchhodler-boop/MG4Zorst/releases/latest";
     private static final int BG = Color.rgb(10, 12, 15);
@@ -232,7 +233,7 @@ public final class MainActivity extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         ImageView icon = new ImageView(this);
-        icon.setImageResource(com.mg4.zorst.R.drawable.ic_launcher);
+        icon.setImageResource(com.mg4.zorst.R.drawable.ic_exhaust_tile);
         icon.setContentDescription("MG4Zorst icon");
         icon.setTooltipText("MG4Zorst");
         icon.setOnClickListener(v -> onDiagnosticIconTap());
@@ -282,13 +283,14 @@ public final class MainActivity extends Activity {
         LinearLayout settings = new LinearLayout(this);
         settings.setOrientation(LinearLayout.VERTICAL);
         settings.addView(label("CONFIGURATION",16,MUTED),matchWrap());
-        String[] titles={"Engine","Gearbox","Forced Induction","Startup","Test","Diagnostics"};
+        String[] titles={"Engine","Gearbox","Forced Induction","Overrun","Drive Profiles","Startup","Test","Diagnostics"};
         int[] icons={android.R.drawable.ic_menu_manage,android.R.drawable.ic_menu_sort_by_size,
-                android.R.drawable.ic_menu_compass,android.R.drawable.ic_lock_power_off,
+                android.R.drawable.ic_menu_compass,android.R.drawable.ic_menu_recent_history,
+                android.R.drawable.ic_menu_myplaces,android.R.drawable.ic_lock_power_off,
                 android.R.drawable.ic_media_play,android.R.drawable.ic_menu_info_details};
         Runnable[] actions={this::showEngineConfigDialog,this::showGearboxDialog,this::showInductionDialog,
-                this::showStartupDialog,this::showTestDialog,this::showDiagnosticsDialog};
-        for(int row=0;row<3;row++) {
+                this::showOverrunDialog,this::showProfiles,this::showStartupDialog,this::showTestDialog,this::showDiagnosticsDialog};
+        for(int row=0;row<4;row++) {
             LinearLayout pair=new LinearLayout(this);
             for(int col=0;col<2;col++) {
                 int at=row*2+col;
@@ -333,8 +335,9 @@ public final class MainActivity extends Activity {
         title.setPadding(28, 0, 0, 0);
         toolbar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         mCluster = new GaugeClusterView(this);
-        int style = getSharedPreferences("dashboard", MODE_PRIVATE).getInt("style", 0);
-        mCluster.setStyle(style);
+        baseDashboard = getSharedPreferences("dashboard", MODE_PRIVATE).getInt("style", 0);
+        int override = EngineConfig.snapshot().dashboardStyle;
+        mCluster.setStyle(override < 0 ? baseDashboard : override);
         android.content.SharedPreferences dashboard = getSharedPreferences("dashboard", MODE_PRIVATE);
         boolean mph = dashboard.getBoolean("mph", false);
         mCluster.setMph(mph);
@@ -349,8 +352,8 @@ public final class MainActivity extends Activity {
         unitSize.rightMargin = 24;
         mGaugeControls = new LinearLayout(this);
         mGaugeControls.addView(units, unitSize);
-        String[] styles = {"Classic", "Digital", "Futuristic"};
-        Button[] choices = new Button[styles.length];
+        String[] styles = DASHES;
+        Button[] choices = dashChoices = new Button[styles.length];
         for (int i = 0; i < styles.length; i++) {
             final int choice = i;
             choices[i] = optionButton(styles[i], mCluster.getStyle() == i);
@@ -367,8 +370,21 @@ public final class MainActivity extends Activity {
 
     private void selectDashboardStyle(int style, Button[] choices) {
         if (style != mCluster.getStyle()) mCluster.startSequence();
+        int index = EngineConfig.snapshot().profileIndex;
+        if (index >= 0) {
+            EngineConfig.DriveProfile p = EngineConfig.profile(index);
+            p.dashboard = style;
+            EngineConfig.setProfile(index,p);
+            EngineConfig.save(this);
+        } else {
+            baseDashboard = style;
+            getSharedPreferences("dashboard", MODE_PRIVATE).edit().putInt("style", style).apply();
+        }
+        displayStyle(style, choices);
+    }
+
+    private void displayStyle(int style, Button[] choices) {
         mCluster.setStyle(style);
-        getSharedPreferences("dashboard", MODE_PRIVATE).edit().putInt("style", style).apply();
         for (int i = 0; i < choices.length; i++) {
             choices[i].setBackground(round(style == i ? ACCENT : PANEL_2, 8, PANEL_2));
             choices[i].setTextColor(style == i ? BG : TEXT);
@@ -630,7 +646,15 @@ public final class MainActivity extends Activity {
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, 56);
             params.rightMargin = 32;
             heading.addView(induction, 1, params);
-            drawEngineInduction(induction);
+            drawEngineInduction(induction, snapshot.engineLayout);
+        }
+        if (EngineConfig.supportsOverrun(snapshot.engineLayout)) {
+            LinearLayout heading = (LinearLayout) panel.getChildAt(0);
+            Button overrun = optionButton(overrunLabel(snapshot), false);
+            overrun.setOnClickListener(v -> showOverrunChoices(overrun));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(338, 52);
+            params.rightMargin = 24;
+            heading.addView(overrun, 1, params);
         }
         LinearLayout left = configColumn("Engine");
         int[] engineOptions = {
@@ -738,69 +762,285 @@ public final class MainActivity extends Activity {
         showDialog(dialog, panel, 1360);
     }
 
-    private void showGearboxDialog() {
-        EngineConfig.load(this);
-        final Dialog dialog = settingsDialog();
-        EngineConfig.Snapshot snapshot = EngineConfig.snapshot();
-        boolean boxed = EngineConfig.hasGearbox(snapshot.gearMode);
-        LinearLayout panel = dialogPanel("GEARBOX", boxed ? "6-speed automatic" : "No gearbox / direct drive");
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout choices = new LinearLayout(this);
-        choices.setOrientation(LinearLayout.VERTICAL);
+    private static final String[] PROFILES = {"ECO/Snow", "Normal/Custom", "Sports"};
+    private static final int[] PROFILE_COLORS = {0xff48d7b3, 0xff67baff, 0xffff8267};
+    private static final String[] OVERRUN = {"Off", "Subtle", "Sport", "Aggressive"};
+    private static final String[] DASHES = {"Classic", "Digital", "Futuristic"};
+    private static final String[] INDUCTION = {"None", "Turbo / Standard BOV", "Turbo / Flutter",
+            "Turbo / Surge", "Turbo / Snap", "Supercharger / Hellcat",
+            "Supercharger / Classic Roots", "Supercharger / Street Blower"};
+    private Button[] dashChoices;
+    private int baseDashboard;
 
-        Button none = optionButton("No gearbox", !boxed);
-        none.setOnClickListener(v -> {
-            EngineConfig.setGears(0);
-            EngineConfig.setFollowDriveMode(false);
-            EngineConfig.save(this);
-            dialog.dismiss();
-            showGearboxDialog();
+    private static final int[] GEAR_COUNTS = {0, 4, 5, 6};
+    private static final String[] GEAR_NAMES = {"Continuous", "4 speed", "5 speed", "6 speed"};
+
+    private void showOverrunDialog() {
+        showOverrunChoices(null);
+    }
+
+    private void showOverrunChoices(Button engineButton) {
+        EngineConfig.Snapshot config = EngineConfig.snapshot();
+        boolean global = engineButton == null;
+        String subtitle = global ? "Global default" : EngineConfig.engineName(config.engineLayout);
+        if (config.profileIndex >= 0) {
+            subtitle += "   /   " + PROFILES[config.profileIndex] + " profile takes priority";
+        } else if (global && config.engineOverrun >= 0) {
+            subtitle += "   /   " + EngineConfig.engineName(config.engineLayout) + " override: " + OVERRUN[config.engineOverrun];
+        }
+        Dialog dialog = settingsDialog();
+        LinearLayout panel = dialogPanel("OVERRUN", subtitle);
+        int selected = global ? config.defaultOverrun : config.engineOverrun;
+        for (int i = global ? 0 : -1; i < OVERRUN.length; i++) {
+            int choice = i;
+            String name = i < 0 ? "Use global (" + OVERRUN[config.defaultOverrun] + ")" : OVERRUN[i];
+            Button button = optionButton(name, selected == i);
+            button.setOnClickListener(v -> {
+                if (global) EngineConfig.setGlobalOverrun(choice);
+                else {
+                    EngineConfig.setEngineOverrun(config.engineLayout, choice);
+                    engineButton.setText(overrunLabel(EngineConfig.snapshot()));
+                }
+                EngineConfig.save(this);
+                dialog.dismiss();
+            });
+            panel.addView(button, matchButtonParams());
+        }
+        showDialog(dialog, panel, 640);
+    }
+
+    private String overrunLabel(EngineConfig.Snapshot s) {
+        return "Overrun: " + (s.engineOverrun < 0 ? "Global (" + OVERRUN[s.defaultOverrun] + ")" : OVERRUN[s.engineOverrun]);
+    }
+
+    private void applyProfile() {
+        EngineConfig.save(this);
+        SignalState.setMasterVolume(EngineConfig.snapshot().carVolume);
+        updateStatus();
+    }
+
+    private void showProfiles() {
+        Dialog dialog = settingsDialog();
+        LinearLayout panel = dialogPanel("DRIVE PROFILES", "");
+        android.widget.Switch follow = new android.widget.Switch(this);
+        follow.setText("Enable drive profiles");
+        follow.setTextColor(TEXT);
+        follow.setTextSize(18);
+        follow.setSwitchPadding(22);
+        follow.setPadding(0,0,40,0);
+        follow.setChecked(EngineConfig.snapshot().profileIndex >= 0);
+        ((LinearLayout)panel.getChildAt(0)).addView(follow, 1, new LinearLayout.LayoutParams(-2,56));
+        LinearLayout columns = new LinearLayout(this);
+        panel.addView(columns, matchWrap());
+        Button[] titles = new Button[3];
+        LinearLayout[] editors = new LinearLayout[3];
+        Runnable refresh = () -> {
+            EngineConfig.Snapshot config = EngineConfig.snapshot();
+            columns.setAlpha(follow.isChecked() ? 1f : .45f);
+            for (int i=0; i<3; i++) {
+                titles[i].setTextColor(follow.isChecked() ? PROFILE_COLORS[i] : MUTED);
+                boolean active = i == config.profileIndex;
+                boolean preview = follow.isChecked() && !config.hasCarMode;
+                titles[i].setEnabled(preview);
+                titles[i].setText(PROFILES[i] + (active ? "   /   ACTIVE" : preview ? "   /   Preview" : ""));
+                titles[i].setBackground(round(PANEL, 6, active ? PROFILE_COLORS[i] : PANEL));
+            }
+        };
+        for (int i=0; i<3; i++) {
+            int index = i;
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0,-2,1);
+            size.setMargins(16,18,16,0);
+            columns.addView(col,size);
+            Button title = titles[i] = actionButton(PROFILES[i]);
+            title.setTextSize(21);
+            title.setTextColor(PROFILE_COLORS[i]);
+            title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            title.setOnClickListener(v -> {
+                EngineConfig.previewProfile(index);
+                applyProfile();
+                refresh.run();
+            });
+            col.addView(title,new LinearLayout.LayoutParams(-1,56));
+            LinearLayout fields = editors[i] = new LinearLayout(this);
+            fields.setOrientation(LinearLayout.VERTICAL);
+            col.addView(fields,matchWrap());
+            profileFields(fields,index,follow.isChecked());
+        }
+        follow.setOnCheckedChangeListener((v,on) -> {
+            EngineConfig.setProfilesEnabled(on);
+            for (int i=0; i<editors.length; i++) profileFields(editors[i], i, on);
+            applyProfile();
+            refresh.run();
         });
-        choices.addView(none, matchButtonParams());
+        refresh.run();
+        showDialog(dialog,panel,1590);
+        Runnable watcher = new Runnable() {
+            int previous = -2;
+            public void run() {
+                if (!dialog.isShowing()) return;
+                EngineConfig.Snapshot s = EngineConfig.snapshot();
+                int key = s.profileIndex + (s.hasCarMode ? 4 : 0);
+                if (key != previous) { previous = key; refresh.run(); }
+                mHandler.postDelayed(this, 400);
+            }
+        };
+        mHandler.post(watcher);
+    }
 
-        int[] modes = {EngineConfig.SHIFT_STYLE_ECO, EngineConfig.SHIFT_STYLE_NORMAL,
-                EngineConfig.SHIFT_STYLE_SPORTS, EngineConfig.SHIFT_STYLE_LIMITER};
-        String[] names = {"Early", "Normal", "Sport", "Hold to limiter"};
-        for (int i = 0; i < modes.length; i++) {
-            final int mode = modes[i];
-            boolean selected = boxed && snapshot.shiftStyle == mode;
-            Button choice = optionButton(names[i], selected);
+    private void profileFields(LinearLayout col, int index, boolean enabled) {
+        col.removeAllViews();
+        EngineConfig.DriveProfile p = EngineConfig.profile(index);
+        String[] engines = new String[EngineConfig.ENGINE_COUNT];
+        for (int i=0; i<engines.length; i++) engines[i] = EngineConfig.engineName(i);
+        int induction = p.inductionMode == EngineConfig.NONE ? 0 :
+                p.inductionMode == EngineConfig.TURBO ? 1 + p.blowoffStyle : 5 + p.blowerStyle;
+        String[] labels = {"Engine","Induction","Gearbox","Overrun","Dashboard"};
+        String[][] options = {engines, INDUCTION, GEAR_NAMES, OVERRUN, DASHES};
+        int[] selected = {p.engine, induction, p.gears == 0 ? 0 : p.gears-3, p.overrunStyle, p.dashboard};
+        for (int i=0; i<labels.length; i++) {
+            int field = i;
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(label(labels[i],17,MUTED),new LinearLayout.LayoutParams(128,-2));
+            Button value = optionButton(options[i][selected[i]],false);
+            value.setTextSize(17);
+            value.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            value.setPadding(16,0,12,0);
+            if (!enabled || (i==1 && !EngineConfig.supportsTurbo(p.engine)) || (i==3 && !EngineConfig.supportsOverrun(p.engine))) {
+                value.setEnabled(false);
+                value.setAlpha(.55f);
+            } else {
+                value.setCompoundDrawablesWithIntrinsicBounds(0,0,android.R.drawable.arrow_down_float,0);
+                value.setOnClickListener(v -> {
+                    Dialog picker = settingsDialog();
+                    LinearLayout panel = dialogPanel(PROFILES[index] + "  /  " + labels[field], "");
+                    String[] names = options[field];
+                    int count = names.length > 10 ? 3 : names.length > 5 ? 2 : 1;
+                    LinearLayout line = null;
+                    for (int n=0; n<names.length; n++) {
+                        int choice = n;
+                        if (n%count == 0) {
+                            line = new LinearLayout(this);
+                            panel.addView(line, matchWrap());
+                        }
+                        Button b = optionButton(names[n], choice == selected[field]);
+                        b.setOnClickListener(view -> {
+                            switch (field) {
+                                case 0: p.engine=choice; break;
+                                case 1:
+                                    if (choice==0) p.inductionMode=EngineConfig.NONE;
+                                    else if (choice<5) { p.inductionMode=EngineConfig.TURBO; p.blowoffStyle=choice-1; }
+                                    else { p.inductionMode=EngineConfig.SUPERCHARGER; p.blowerStyle=choice-5; }
+                                    break;
+                                case 2: p.gears=GEAR_COUNTS[choice]; break;
+                                case 3: p.overrunStyle=choice; break;
+                                case 4: p.dashboard=choice; break;
+                            }
+                            EngineConfig.setProfile(index,p);
+                            if (index == EngineConfig.snapshot().profileIndex) applyProfile();
+                            else EngineConfig.save(this);
+                            picker.dismiss();
+                            profileFields(col,index,enabled);
+                        });
+                        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0,66,1);
+                        size.setMargins(6,6,6,6);
+                        line.addView(b,size);
+                    }
+                    showDialog(picker,panel, count*400);
+                });
+            }
+            row.addView(value, new LinearLayout.LayoutParams(0,58,1));
+            col.addView(row,new LinearLayout.LayoutParams(-1,72));
+        }
+        LinearLayout level = new LinearLayout(this);
+        level.setGravity(Gravity.CENTER_VERTICAL);
+        level.addView(label("Volume",17,MUTED), new LinearLayout.LayoutParams(0,-2,1));
+        TextView amount = label(Math.round(p.volume/5f)+"%",18,TEXT);
+        level.addView(amount);
+        col.addView(level,new LinearLayout.LayoutParams(-1,48));
+        SeekBar volume = new SeekBar(this);
+        volume.setEnabled(enabled);
+        volume.setProgress(Math.round(p.volume/5f));
+        android.content.res.ColorStateList tint = android.content.res.ColorStateList.valueOf(enabled ? PROFILE_COLORS[index] : MUTED);
+        volume.setThumbTintList(tint);
+        volume.setProgressTintList(tint);
+        volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar bar,int progress,boolean user) {
+                if (!user) return;
+                amount.setText(progress+"%");
+                p.volume = progress*5;
+                EngineConfig.setProfile(index,p);
+                if (index == EngineConfig.snapshot().profileIndex) SignalState.setMasterVolume(p.volume/100f);
+            }
+            public void onStartTrackingTouch(SeekBar bar) {}
+            public void onStopTrackingTouch(SeekBar bar) { EngineConfig.save(MainActivity.this); }
+        });
+        col.addView(volume,new LinearLayout.LayoutParams(-1,52));
+    }
+
+    private void showGearboxDialog() {
+        EngineConfig.Snapshot snapshot = EngineConfig.snapshot();
+        Dialog dialog = settingsDialog();
+        boolean boxed = EngineConfig.hasGearbox(snapshot.gearMode);
+        boolean profile = snapshot.profileIndex >= 0;
+        LinearLayout panel = dialogPanel("GEARBOX", profile ? PROFILES[snapshot.profileIndex] + " profile" : "");
+        LinearLayout row = new LinearLayout(this);
+        LinearLayout counts = configColumn("Transmission");
+        LinearLayout styles = configColumn("Shift style");
+        row.addView(counts, columnParams());
+        row.addView(styles, columnParams());
+        panel.addView(row, matchWrap());
+
+        for (int i = 0; i < GEAR_COUNTS.length; i++) {
+            int count = GEAR_COUNTS[i];
+            Button choice = optionButton(GEAR_NAMES[i], count == snapshot.gearMode);
             choice.setOnClickListener(v -> {
-                EngineConfig.setGears(6);
+                EngineConfig.setGears(count);
+                EngineConfig.save(this);
+                dialog.dismiss();
+                showGearboxDialog();
+            });
+            counts.addView(choice, matchButtonParams());
+        }
+        String[] names = {"Early", "Normal", "Sport", "Hold to limiter"};
+        for (int i = 0; i < names.length; i++) {
+            int mode = i;
+            Button choice = optionButton(names[i], boxed && !snapshot.followDriveMode && snapshot.shiftStyle == mode);
+            choice.setEnabled(boxed);
+            if (!boxed) choice.setAlpha(.45f);
+            choice.setOnClickListener(v -> {
                 EngineConfig.setShiftStyle(mode);
                 EngineConfig.setFollowDriveMode(false);
                 EngineConfig.save(this);
                 dialog.dismiss();
                 showGearboxDialog();
             });
-            choices.addView(choice, matchButtonParams());
+            styles.addView(choice, matchButtonParams());
         }
-        CheckBox follow = check("Follow car drive mode", snapshot.followDriveMode && boxed);
-        follow.setEnabled(boxed);
-        follow.setOnCheckedChangeListener((button, enabled) -> {
-            if (!EngineConfig.hasGearbox(EngineConfig.snapshot().gearMode)) return;
-            EngineConfig.setFollowDriveMode(enabled);
-            EngineConfig.save(this);
-        });
-        choices.addView(follow, matchWrap());
-        if (!boxed) {
-            choices.addView(label("Continuous RPM from speed and pedal. No shift sounds.", 14, MUTED), matchWrap());
+        if (!profile) {
+            CheckBox follow = check("Follow car drive mode", snapshot.followDriveMode && boxed);
+            follow.setEnabled(boxed);
+            follow.setOnCheckedChangeListener((button, enabled) -> {
+                EngineConfig.setFollowDriveMode(enabled);
+                EngineConfig.save(this);
+                dialog.dismiss();
+                showGearboxDialog();
+            });
+            styles.addView(follow, matchWrap());
         }
-        scroll.addView(choices);
-        panel.addView(scroll, new LinearLayout.LayoutParams(-1, 420));
-        Button close = actionButton("Close");
-        close.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(close, centeredButtonParams());
-        showDialog(dialog, panel, 760);
+        showDialog(dialog, panel, 900);
     }
 
-    private void drawEngineInduction(LinearLayout row) {
+    private void drawEngineInduction(LinearLayout row, int engine) {
         row.removeAllViews();
-        int selected = EngineConfig.snapshot().inductionMode;
-        String[] names = {"NA", "Turbo", "Supercharger"};
-        for (int mode = 0; mode < names.length; mode++) {
+        EngineConfig.InductionSettings settings = EngineConfig.inductionSettings(engine);
+        int selected = settings.inductionMode;
+        String[] names = {"Global", "NA", "Turbo", "Supercharger"};
+        for (int mode = EngineConfig.INHERIT; mode <= EngineConfig.SUPERCHARGER; mode++) {
             final int value = mode;
-            Button button = optionButton(names[mode], mode == selected);
+            Button button = optionButton(names[mode+1], mode == selected);
             button.setSelected(mode == selected);
             button.setPadding(16, 0, 16, 0);
             if (mode == EngineConfig.NONE) {
@@ -809,13 +1049,14 @@ public final class MainActivity extends Activity {
             }
             button.setOnClickListener(v -> {
                 if (value == selected) return;
-                EngineConfig.setInduction(value);
+                settings.inductionMode = value;
+                EngineConfig.setInductionSettings(settings);
                 EngineConfig.save(this);
-                drawEngineInduction(row);
+                drawEngineInduction(row, engine);
                 updateStatus();
             });
             LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(
-                    mode == EngineConfig.SUPERCHARGER ? 202 : 122, 52);
+                    mode == EngineConfig.SUPERCHARGER ? 173 : 108, 52);
             cell.rightMargin = 8;
             row.addView(button, cell);
         }
@@ -825,40 +1066,38 @@ public final class MainActivity extends Activity {
         tune.setBackground(round(PANEL_2, 6, PANEL_2));
         tune.setContentDescription("Forced induction settings");
         tune.setTooltipText("Forced induction settings");
-        tune.setOnClickListener(v -> showInductionDialog(() -> drawEngineInduction(row)));
+        tune.setOnClickListener(v -> showInductionDialog(engine, () -> drawEngineInduction(row, engine)));
         row.addView(tune, new LinearLayout.LayoutParams(58, 52));
     }
 
     private void showInductionDialog() {
-        showInductionDialog(null);
+        showInductionDialog(EngineConfig.GLOBAL, null);
     }
 
-    private void showInductionDialog(Runnable onClose) {
+    private void showInductionDialog(int slot, Runnable onClose) {
         EngineConfig.load(this);
         Dialog dialog = settingsDialog();
         if (onClose != null) dialog.setOnDismissListener(d -> onClose.run());
         LinearLayout panel = dialogPanel("FORCED INDUCTION", "");
         LinearLayout heading = (LinearLayout) panel.getChildAt(0);
         EngineConfig.Snapshot current = EngineConfig.snapshot();
-        TextView engine = label(EngineConfig.engineName(current.engineLayout), 20, MUTED);
+        boolean global = slot == EngineConfig.GLOBAL;
+        String scope = global ? "Global default" : EngineConfig.engineName(slot);
+        if (current.profileIndex >= 0) scope += "   /   " + PROFILES[current.profileIndex] + " profile active";
+        else if (global && EngineConfig.inductionSettings(current.engineLayout).inductionMode != EngineConfig.INHERIT)
+            scope += "   /   " + EngineConfig.engineName(current.engineLayout) + " override active";
+        TextView engine = label(scope, 20, MUTED);
         engine.setPadding(0, 0, 32, 0);
         heading.addView(engine, 1);
-        if (!EngineConfig.supportsTurbo(current.engineLayout)) {
-            panel.addView(label("Forced induction is unavailable for this engine.", 20, MUTED));
-        } else {
-            LinearLayout body = new LinearLayout(this);
-            body.setOrientation(LinearLayout.VERTICAL);
-            body.setPadding(8, 18, 8, 0);
-            panel.addView(body, matchWrap());
-            drawInduction(body);
-            TextView saved = label("Saved per engine", 17, MUTED);
-            saved.setPadding(16, 12, 0, 0);
-            panel.addView(saved, matchWrap());
-        }
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(8, 18, 8, 0);
+        panel.addView(body, matchWrap());
+        drawInduction(body, slot);
         showDialog(dialog, panel, 1360);
     }
 
-    private void inductionChoice(LinearLayout body, LinearLayout group, String name, boolean selected,
+    private void inductionChoice(int slot, LinearLayout body, LinearLayout group, String name, boolean selected,
                                  Runnable select, int height) {
         Button button = optionButton(name, selected);
         button.setTextSize(21);
@@ -866,7 +1105,7 @@ public final class MainActivity extends Activity {
             if (selected) return;
             select.run();
             EngineConfig.save(this);
-            drawInduction(body);
+            drawInduction(body, slot);
             updateStatus();
         });
         boolean horizontal = group.getOrientation() == LinearLayout.HORIZONTAL;
@@ -876,16 +1115,26 @@ public final class MainActivity extends Activity {
         group.addView(button, lp);
     }
 
-    private void drawInduction(LinearLayout body) {
+    private void drawInduction(LinearLayout body, int slot) {
         body.removeAllViews();
-        EngineConfig.Snapshot s = EngineConfig.snapshot();
+        EngineConfig.InductionSettings s = EngineConfig.inductionSettings(slot);
         LinearLayout modes = new LinearLayout(this);
         body.addView(modes, matchWrap());
-        String[] names = {"None", "Turbo", "Supercharger"};
-        for (int i=0; i<names.length; i++) {
+        String[] names = {"Global", "NA", "Turbo", "Supercharger"};
+        int first = slot == EngineConfig.GLOBAL ? EngineConfig.NONE : EngineConfig.INHERIT;
+        for (int i=first; i<=EngineConfig.SUPERCHARGER; i++) {
             final int mode = i;
-            inductionChoice(body, modes, names[i], s.inductionMode == mode,
-                    () -> EngineConfig.setInduction(mode), 74);
+            inductionChoice(slot, body, modes, names[i+1], s.inductionMode == mode, () -> {
+                s.inductionMode = mode;
+                EngineConfig.setInductionSettings(s);
+            }, 74);
+        }
+        if (s.inductionMode == EngineConfig.INHERIT) {
+            int mode = EngineConfig.inductionSettings(EngineConfig.GLOBAL).inductionMode;
+            TextView inherited = label("Global default: " + names[mode+1], 22, MUTED);
+            inherited.setGravity(Gravity.CENTER);
+            body.addView(inherited, new LinearLayout.LayoutParams(-1, 124));
+            return;
         }
         boolean sc = s.inductionMode == EngineConfig.SUPERCHARGER;
         LinearLayout columns = new LinearLayout(this);
@@ -911,14 +1160,19 @@ public final class MainActivity extends Activity {
                 : new String[]{"Standard BOV", "Flutter", "Surge", "Snap"};
         for (int i=0; i<options.length; i++) {
             final int style = i;
-            inductionChoice(body, styles, options[i], (sc ? s.blowerStyle : s.blowoffStyle) == i,
+            inductionChoice(slot, body, styles, options[i], (sc ? s.blowerStyle : s.blowoffStyle) == i,
                     () -> {
-                        if (sc) EngineConfig.setBlower(style);
-                        else EngineConfig.setBlowoff(style);
+                        if (sc) s.setBlower(style);
+                        else s.blowoffStyle = style;
+                        EngineConfig.setInductionSettings(s);
                     }, sc ? 82 : 59);
         }
         inductionSlider(tuning, sc ? "Whine volume" : "Turbo volume", sc ? s.whineVolume : s.turboVolume,
-                false, sc ? EngineConfig::setWhine : EngineConfig::setTurboVolume);
+                false, volume -> {
+                    if (sc) s.whineVolume = volume;
+                    else s.turboVolume = volume;
+                    EngineConfig.setInductionSettings(s);
+                });
         if (sc) {
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
@@ -929,8 +1183,9 @@ public final class MainActivity extends Activity {
                 Button adjust = actionButton(step < 0 ? "-" : "+");
                 adjust.setContentDescription(step < 0 ? "Decrease pulley ratio" : "Increase pulley ratio");
                 adjust.setOnClickListener(v -> {
-                    EngineConfig.setPulley(EngineConfig.snapshot().pulleyRatio + step * 5);
-                    value.setText(ratioLabel(EngineConfig.snapshot().pulleyRatio));
+                    s.pulleyRatio = Math.max(100, Math.min(350, s.pulleyRatio + step * 5));
+                    EngineConfig.setInductionSettings(s);
+                    value.setText(ratioLabel(s.pulleyRatio));
                     EngineConfig.save(this);
                 });
                 row.addView(adjust, new LinearLayout.LayoutParams(106,64));
@@ -938,7 +1193,10 @@ public final class MainActivity extends Activity {
             }
             tuning.addView(row, new LinearLayout.LayoutParams(-1,80));
         }
-        inductionSlider(tuning, "Peak boost", s.peakTenths, true, EngineConfig::setPeak);
+        inductionSlider(tuning, "Peak boost", s.peakTenths(), true, peak -> {
+            s.setPeak(peak);
+            EngineConfig.setInductionSettings(s);
+        });
     }
 
     private String ratioLabel(int value) {
@@ -1282,11 +1540,13 @@ public final class MainActivity extends Activity {
     private void updateStatus() {
         if (mStatus == null) return;
         EngineConfig.Snapshot config = EngineConfig.snapshot();
+        int style = config.dashboardStyle < 0 ? baseDashboard : config.dashboardStyle;
+        if (mCluster != null && dashChoices != null && mCluster.getStyle() != style) displayStyle(style, dashChoices);
         if (mCurrentEngine != null) {
             mCurrentEngine.setText(EngineConfig.engineName(config.engineLayout));
             String aspiration = !EngineConfig.supportsTurbo(config.engineLayout) ? "No turbo"
                     : config.inductionMode == EngineConfig.SUPERCHARGER ? "Supercharged" : config.turbo ? "Turbo" : "Naturally aspirated";
-            mEngineSummary.setText(config.maxRpm + " RPM limit  /  " + aspiration);
+            mEngineSummary.setText(config.maxRpm + " RPM limit  /  " + aspiration + (config.profileIndex < 0 ? "" : "  /  " + PROFILES[config.profileIndex] + " profile"));
         }
         String mode = mRunning ? (mManualMode ? "Running - test" : "Running - car") : "Stopped";
         if (config.autoStartDrive) mode += " / auto drive";
@@ -1687,6 +1947,10 @@ public final class MainActivity extends Activity {
     }
 
     private void checkForUpdates(final boolean manual) {
+        if (updating.get() || UpdateInstaller.active(this)) {
+            if (manual) showToast("Update already in progress");
+            return;
+        }
         if (manual) {
             Toast.makeText(this, "Checking for updates", Toast.LENGTH_SHORT).show();
         }
@@ -1722,22 +1986,22 @@ public final class MainActivity extends Activity {
             String version = normalizeVersion(root.optString("tag_name", ""));
             String releaseNotes = root.optString("body", "");
             JSONArray assets = root.optJSONArray("assets");
-            String apkUrl = null;
-            String apkName = null;
-            if (assets != null) {
-                for (int i = 0; i < assets.length(); i++) {
-                    JSONObject asset = assets.optJSONObject(i);
-                    if (asset == null) continue;
-                    String name = asset.optString("name", "");
-                    if (name.endsWith(".apk")) {
-                        apkName = name;
-                        apkUrl = asset.optString("browser_download_url", null);
-                        break;
-                    }
-                }
+            if (!version.matches("[0-9]+\\.[0-9]+\\.[0-9]+") || assets == null
+                    || root.optBoolean("draft") || root.optBoolean("prerelease")) return null;
+            String apkName = "MG4Zorst-" + version + "-platform-signed.apk";
+            String apkUrl = "https://github.com/suchhodler-boop/MG4Zorst/releases/download/v"
+                    + version + "/" + apkName;
+            for (int i = 0; i < assets.length(); i++) {
+                JSONObject asset = assets.optJSONObject(i);
+                if (asset == null || !apkName.equals(asset.optString("name"))
+                        || !apkUrl.equals(asset.optString("browser_download_url"))) continue;
+                String digest = asset.optString("digest", "");
+                long size = asset.optLong("size", 0);
+                if (!digest.matches("sha256:[0-9a-fA-F]{64}") || size <= 0 || size > 100L * 1024 * 1024)
+                    throw new java.io.IOException("Invalid release metadata");
+                return new UpdateInfo(version, apkName, apkUrl, releaseNotes, digest.substring(7), size);
             }
-            if (version.length() == 0 || apkUrl == null) return null;
-            return new UpdateInfo(version, apkName, apkUrl, releaseNotes);
+            return null;
         } finally {
             if (connection != null) {
                 connection.disconnect();
@@ -1761,7 +2025,7 @@ public final class MainActivity extends Activity {
 
     private void showUpdateDialog(final UpdateInfo info) {
         mHandler.post(() -> {
-            if (mUpdatePromptShowing || isFinishing()) {
+            if (mUpdatePromptShowing || isFinishing() || isDestroyed() || updating.get() || UpdateInstaller.active(this)) {
                 return;
             }
             mUpdatePromptShowing = true;
@@ -1786,15 +2050,25 @@ public final class MainActivity extends Activity {
             LinearLayout buttons = new LinearLayout(MainActivity.this);
             buttons.setOrientation(LinearLayout.HORIZONTAL);
             buttons.setGravity(Gravity.CENTER);
-            Button cancel = actionButton("Not Now");
+            Button cancel = actionButton("Later");
             cancel.setOnClickListener(v -> dialog.dismiss());
-            Button download = actionButton("Download");
+            Button install = optionButton("Update now", true);
+            install.setOnClickListener(v -> {
+                if (SignalState.getSignal().speedKmh > 0) {
+                    showToast("Stop the car before updating");
+                    return;
+                }
+                dialog.dismiss();
+                startUpdate(info, true);
+            });
+            Button download = actionButton("Save APK");
             download.setOnClickListener(v -> {
                 dialog.dismiss();
                 downloadUpdate(info);
             });
             buttons.addView(cancel, equalButtonParams());
             buttons.addView(download, equalButtonParams());
+            buttons.addView(install, equalButtonParams());
             panel.addView(buttons, matchWrap());
 
             dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
@@ -1825,7 +2099,7 @@ public final class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_WRITE_STORAGE_FOR_UPDATE);
             return;
         }
-        startUpdateDownload(info);
+        startUpdate(info, false);
     }
 
     private boolean needsStoragePermission() {
@@ -1834,67 +2108,95 @@ public final class MainActivity extends Activity {
                 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED;
     }
 
-    private void startUpdateDownload(UpdateInfo info) {
-        try {
-            String fileName = info.apkName != null ? info.apkName : "MG4Zorst-" + info.version + "-platform-signed.apk";
-            Toast.makeText(this, "Downloading update to Downloads", Toast.LENGTH_LONG).show();
-            downloadApkManually(info.apkUrl, fileName);
-        } catch (Throwable throwable) {
-            showDownloadFallback(info);
-        }
-    }
+    private void startUpdate(UpdateInfo info, boolean install) {
+        if (UpdateInstaller.active(this) || !updating.compareAndSet(false, true)) return;
+        Dialog progress = new Dialog(this);
+        LinearLayout panel = dialogPanel("MG4ZORST " + info.version, "");
+        panel.findViewWithTag("dialog-close").setVisibility(View.GONE);
+        progress.setCancelable(false);
+        TextView status = label("Downloading update...", 20, TEXT);
+        panel.addView(status, matchWrap());
+        android.widget.ProgressBar bar = new android.widget.ProgressBar(this, null,
+                android.R.attr.progressBarStyleHorizontal);
+        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+        panel.addView(bar, new LinearLayout.LayoutParams(-1, 64));
+        showDialog(progress, panel, 640);
 
-    private void downloadApkManually(final String apkUrl, final String fileName) {
         new Thread(() -> {
-            HttpURLConnection connection = null;
-            InputStream input = null;
-            FileOutputStream output = null;
+            File staged = null;
+            String failure = "Download failed. Check your connection and available space.";
+            boolean verified = false;
             try {
-                File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-                if (!downloads.exists() && !downloads.mkdirs()) {
-                    throw new IllegalStateException("Downloads folder unavailable");
-                }
-                File target = new File(downloads, fileName);
-                connection = openDownloadConnection(apkUrl, 0);
-                input = connection.getInputStream();
-                output = new FileOutputStream(target);
-                byte[] buffer = new byte[8192];
-                int read;
-                while ((read = input.read(buffer)) != -1) {
-                    output.write(buffer, 0, read);
-                }
-                output.flush();
-                showToast("Downloaded to Downloads");
-                mHandler.post(this::openDownloads);
-            } catch (Throwable throwable) {
-                mHandler.post(() -> {
-                    if (mPendingUpdate != null) {
-                        showDownloadFallback(mPendingUpdate);
-                    } else {
-                        Toast.makeText(MainActivity.this, "Download failed", Toast.LENGTH_LONG).show();
+                staged = File.createTempFile("mg4-update-", ".apk", getCacheDir());
+                java.security.MessageDigest hash = java.security.MessageDigest.getInstance("SHA-256");
+                HttpURLConnection connection = openDownloadConnection(info.apkUrl, 0);
+                long total = 0;
+                try (InputStream input = connection.getInputStream();
+                     FileOutputStream output = new FileOutputStream(staged)) {
+                    byte[] buffer = new byte[32768];
+                    int read, last = -1;
+                    while ((read = input.read(buffer)) != -1) {
+                        total += read;
+                        if (total > info.size) throw new java.io.IOException("Unexpected APK length");
+                        output.write(buffer, 0, read);
+                        hash.update(buffer, 0, read);
+                        int percent = (int) (total * 100 / info.size);
+                        if (last != percent) {
+                            last = percent;
+                            mHandler.post(() -> {
+                                bar.setProgress(percent);
+                                status.setText("Downloading update: " + percent + "%");
+                            });
+                        }
                     }
-                });
-            } finally {
-                try {
-                    if (output != null) output.close();
-                } catch (Throwable ignored) {
-                }
-                try {
-                    if (input != null) input.close();
-                } catch (Throwable ignored) {
-                }
-                if (connection != null) {
+                } finally {
                     connection.disconnect();
                 }
+                failure = "Update verification failed. Nothing was installed or saved.";
+                mHandler.post(() -> status.setText("Verifying update..."));
+                StringBuilder hex = new StringBuilder();
+                for (byte b : hash.digest()) hex.append(String.format(Locale.US, "%02x", b & 255));
+                if (total != info.size || !info.digest.equalsIgnoreCase(hex.toString()))
+                    throw new SecurityException("APK size or digest mismatch");
+                long code = UpdateInstaller.verify(this, staged, info.version);
+                verified = true;
+                if (isDestroyed() || isFinishing()) return;
+                if (install) {
+                    failure = "Direct installation unavailable. Use Check for Update > Save APK.";
+                    mHandler.post(() -> status.setText("Installing update..."));
+                    UpdateInstaller.install(this, staged, code);
+                } else {
+                    failure = "Could not save the verified APK to Downloads.";
+                    File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                    java.nio.file.Files.createDirectories(downloads.toPath());
+                    java.nio.file.Files.copy(staged.toPath(), new File(downloads, info.apkName).toPath(),
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    showToast("Verified APK saved to Downloads");
+                    mHandler.post(this::openDownloads);
+                }
+            } catch (Exception error) {
+                DiagnosticLogger.log("update", failure + " " + error.getClass().getSimpleName());
+                if (verified && !install) mHandler.post(() -> showDownloadFallback(info));
+                else showToast(failure);
+            } finally {
+                if (staged != null) staged.delete();
+                updating.set(false);
+                mHandler.post(() -> {
+                    if (!isDestroyed() && progress.isShowing()) progress.dismiss();
+                });
             }
-        }).start();
+        }, "MG4Zorst-update").start();
     }
 
     private HttpURLConnection openDownloadConnection(String url, int redirects) throws Exception {
         if (redirects > 5) {
             throw new IllegalStateException("Too many redirects");
         }
-        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        URL target = new URL(url);
+        String host = target.getHost();
+        if (!"https".equals(target.getProtocol()) || !("github.com".equals(host)
+                || host.endsWith(".githubusercontent.com"))) throw new SecurityException("Unexpected download host");
+        HttpURLConnection connection = (HttpURLConnection) target.openConnection();
         connection.setInstanceFollowRedirects(false);
         connection.setConnectTimeout(15000);
         connection.setReadTimeout(30000);
@@ -1913,6 +2215,7 @@ public final class MainActivity extends Activity {
             return openDownloadConnection(location, redirects + 1);
         }
         if (code < 200 || code >= 300) {
+            connection.disconnect();
             throw new IllegalStateException("HTTP " + code);
         }
         return connection;
@@ -1923,7 +2226,7 @@ public final class MainActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQUEST_WRITE_STORAGE_FOR_UPDATE) {
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED && mPendingUpdate != null) {
-                startUpdateDownload(mPendingUpdate);
+                startUpdate(mPendingUpdate, false);
             } else if (mPendingUpdate != null) {
                 showDownloadFallback(mPendingUpdate);
             }
@@ -2017,7 +2320,12 @@ public final class MainActivity extends Activity {
         final String apkUrl;
         final String releaseNotes;
 
-        UpdateInfo(String version, String apkName, String apkUrl, String releaseNotes) {
+        final String digest;
+        final long size;
+
+        UpdateInfo(String version, String apkName, String apkUrl, String releaseNotes, String digest, long size) {
+            this.digest = digest;
+            this.size = size;
             this.version = version;
             this.apkName = apkName;
             this.apkUrl = apkUrl;

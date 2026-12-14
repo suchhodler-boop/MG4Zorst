@@ -1,0 +1,5 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Keep the interior opaque on light launchers without filling the rounded corners. -->
+    <item android:drawable="@drawable/exhaust_backplate" />
+    <item android:drawable="@mipmap/ic_exhaust" />
+</layer-list>

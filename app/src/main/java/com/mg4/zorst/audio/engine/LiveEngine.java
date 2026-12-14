@@ -12,6 +12,18 @@ final class LiveEngine implements SoundSource {
     static final double MIN_SHIFT_INTERVAL = 1.3d;
     static final double[] RATIOS = {4.17d, 2.34d, 1.52d, 1.14d, 0.87d, 0.69d};
     static final double RPM_MAX = 7000.0d;
+    private static final double[] FOUR = {3.35, 1.94, 1.28, .85};
+    private static final double[] FIVE = {3.88, 2.22, 1.48, 1.07, .78};
+    private double[] ratios = RATIOS;
+
+    void setGearCount(int count) {
+        double[] next = count == 4 ? FOUR : count == 5 ? FIVE : RATIOS;
+        if (next == ratios) return;
+        ratios = next;
+        gear = Math.min(gear, ratios.length);
+        shifting = false;
+    }
+
     static final int SHIFT_LIMITER = 2;
     static final int SHIFT_LOW = 3;
     static final int SHIFT_NORMAL = 0;
@@ -203,7 +215,7 @@ final class LiveEngine implements SoundSource {
         }
         this.regen = z;
         double d7 = (this.speed / 2.1362830044410597d) * 60.0d;
-        double d8 = RATIOS[this.gear - 1] * d7 * FINAL_DRIVE;
+        double d8 = ratios[this.gear - 1] * d7 * FINAL_DRIVE;
         this.lockup = this.gear >= SHIFT_LIMITER && !this.shifting && d8 > 1150.0d;
         if (this.regen) {
             dMax = 0.0d;
@@ -301,12 +313,12 @@ final class LiveEngine implements SoundSource {
                 d3 = (d6 * 2300.0d) + 1150.0d;
                 break;
         }
-        if (this.gear < 6 && d2 > d4) {
-            if (RATIOS[this.gear] * d * FINAL_DRIVE > d3 + 250.0d) {
+        if (this.gear < ratios.length && d2 > d4) {
+            if (ratios[this.gear] * d * FINAL_DRIVE > d3 + 250.0d) {
                 beginShift(this.gear + 1);
             }
         } else if (this.gear > 1) {
-            double d8 = RATIOS[this.gear - 2] * d * FINAL_DRIVE;
+            double d8 = ratios[this.gear - 2] * d * FINAL_DRIVE;
             if (d2 < d3 && d8 < d4 - 350.0d) {
                 beginShift(this.gear - 1);
             }

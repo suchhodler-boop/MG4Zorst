@@ -66,11 +66,100 @@ public final class EngineConfig {
     private static final int[] sLimiterAdjust = new int[ENGINE_COUNT];
 
     public static final int NONE = 0, TURBO = 1, SUPERCHARGER = 2;
-    private static final int[] induction = new int[ENGINE_COUNT], blowoff = new int[ENGINE_COUNT],
-            blower = new int[ENGINE_COUNT], pulley = new int[ENGINE_COUNT],
-            whine = new int[ENGINE_COUNT], turboGain = new int[ENGINE_COUNT],
-            turboPeak = new int[ENGINE_COUNT], blowerPeak = new int[ENGINE_COUNT];
+    public static final int INHERIT = -1;
+    public static final int GLOBAL = ENGINE_COUNT;
     private static final int[] DEFAULT_RATIOS = {236, 213, 222};
+    private static final InductionSettings[] induction = new InductionSettings[ENGINE_COUNT + 1];
+    static {
+        for (int i = 0; i <= GLOBAL; i++) induction[i] = new InductionSettings(i);
+    }
+
+    public static final class InductionSettings {
+        private final int slot;
+        public int inductionMode, blowoffStyle, blowerStyle, pulleyRatio, whineVolume, turboVolume;
+        private int turboPeak, blowerPeak;
+
+        private InductionSettings(int slot) {
+            this.slot = slot;
+            inductionMode = slot == GLOBAL ? NONE : INHERIT;
+            pulleyRatio = DEFAULT_RATIOS[0];
+            whineVolume = 65;
+            turboVolume = 70;
+            turboPeak = 10;
+            blowerPeak = 8;
+        }
+
+        private String pref(String name) {
+            return slot == GLOBAL ? name + "_default" : key(name, slot);
+        }
+
+        private void load(SharedPreferences p) {
+            boolean legacyTurbo = slot == ENGINE_TURBO_4 ? sTurbo4 : slot == ENGINE_V8_TWIN_TURBO ? sTurboV8tt : sTurbo;
+            int fallback = slot == GLOBAL ? NONE : legacyTurbo ? TURBO : INHERIT;
+            inductionMode = clampPercent(p.getInt(pref("induction"), fallback), slot == GLOBAL ? NONE : INHERIT, SUPERCHARGER);
+            // Earlier releases persisted NA even when it was never explicitly chosen.
+            if (slot != GLOBAL && !p.contains("induction_default") && inductionMode == NONE) inductionMode = INHERIT;
+            blowoffStyle = clampPercent(p.getInt(pref("blowoff"), sTurboFlutter ? 1 : 0), 0, 3);
+            blowerStyle = clampPercent(p.getInt(pref("blower"), 0), 0, 2);
+            pulleyRatio = clampPercent(p.getInt(pref("pulley"), DEFAULT_RATIOS[blowerStyle]), 100, 350);
+            whineVolume = clampPercent(p.getInt(pref("whine"), 65), 0, 100);
+            turboVolume = clampPercent(p.getInt(pref("turbo_gain"), sTurboVolume), 0, 100);
+            turboPeak = clampPercent(p.getInt(pref("turbo_peak"), p.contains("turbo_psi") ?
+                    Math.round(sMaxBoostPsi / 1.45f) : 10), 1, 10);
+            blowerPeak = clampPercent(p.getInt(pref("blower_peak"), 8), 1, 10);
+        }
+
+        private void save(SharedPreferences.Editor e) {
+            e.putInt(pref("induction"), inductionMode).putInt(pref("blowoff"), blowoffStyle)
+                    .putInt(pref("blower"), blowerStyle).putInt(pref("pulley"), pulleyRatio)
+                    .putInt(pref("whine"), whineVolume).putInt(pref("turbo_gain"), turboVolume)
+                    .putInt(pref("turbo_peak"), turboPeak).putInt(pref("blower_peak"), blowerPeak);
+        }
+
+        public int peakTenths() { return inductionMode == SUPERCHARGER ? blowerPeak : turboPeak; }
+        public void setBlower(int style) {
+            blowerStyle = clampPercent(style, 0, 2);
+            pulleyRatio = DEFAULT_RATIOS[blowerStyle];
+        }
+        public void setPeak(int value) {
+            if (inductionMode == SUPERCHARGER) blowerPeak = clampPercent(value, 1, 10);
+            else turboPeak = clampPercent(value, 1, 10);
+        }
+    }
+
+    // Editors work on detached settings so a car mode change cannot redirect an edit.
+    public static InductionSettings inductionSettings(int slot) {
+        synchronized (LOCK) {
+            return copyOf(induction[slot]);
+        }
+    }
+
+    private static InductionSettings copyOf(InductionSettings source) {
+        int slot = source.slot;
+        InductionSettings copy = new InductionSettings(slot);
+        copy.inductionMode = source.inductionMode;
+        copy.blowoffStyle = source.blowoffStyle;
+        copy.blowerStyle = source.blowerStyle;
+        copy.pulleyRatio = source.pulleyRatio;
+        copy.whineVolume = source.whineVolume;
+        copy.turboVolume = source.turboVolume;
+        copy.turboPeak = source.turboPeak;
+        copy.blowerPeak = source.blowerPeak;
+        return copy;
+    }
+
+    public static void setInductionSettings(InductionSettings settings) {
+        synchronized (LOCK) {
+            int slot = settings.slot;
+            if (slot != GLOBAL && !supportsTurbo(slot)) return;
+            settings.inductionMode = clampPercent(settings.inductionMode, slot == GLOBAL ? NONE : INHERIT, SUPERCHARGER);
+            induction[slot] = copyOf(settings);
+        }
+    }
+
+    private static InductionSettings tuning(int engine) {
+        return induction[engine].inductionMode == INHERIT ? induction[GLOBAL] : induction[engine];
+    }
     private static boolean sTurbo = false;
     private static boolean sTurbo4 = true;
     private static boolean sTurboV8tt = true;
@@ -79,6 +168,120 @@ public final class EngineConfig {
     private static int sMaxBoostPsi = 12;
     private static int sTurboType = TURBO_HAIR_DRYER;
     private static int sSynthMode = SYNTH_ENGINE;
+    private static int globalOverrun;
+    private static final int[] overrun = new int[ENGINE_COUNT];
+    static { java.util.Arrays.fill(overrun, -1); } // -1 inherits, 0 explicitly disables.
+    private static final DriveProfile[] profiles = {new DriveProfile(0), new DriveProfile(1), new DriveProfile(2)};
+    private static boolean profilesEnabled;
+    private static int carProfile = -1, previewProfile = 1;
+
+    public static final class DriveProfile {
+        public int engine, inductionMode, blowoffStyle, blowerStyle, gears, overrunStyle, dashboard, volume, shift;
+        private DriveProfile(int i) {
+            engine = i == 0 ? ENGINE_FUTURISTIC_B : i == 1 ? ENGINE_STRAIGHT_6 : ENGINE_V8;
+            inductionMode = i;
+            blowoffStyle = 2;
+            gears = i == 0 ? 0 : i == 1 ? 6 : 5;
+            overrunStyle = shift = i;
+            dashboard = (i+2)%3;
+            volume = 175 + 25*i;
+        }
+
+        private DriveProfile(DriveProfile p) {
+            engine=p.engine; inductionMode=p.inductionMode; blowoffStyle=p.blowoffStyle;
+            blowerStyle=p.blowerStyle; gears=p.gears; overrunStyle=p.overrunStyle;
+            dashboard=p.dashboard; volume=p.volume; shift=p.shift;
+        }
+
+        private void validate() {
+            engine = clampEngineLayout(engine);
+            inductionMode = supportsTurbo(engine) ? clampPercent(inductionMode,0,2) : NONE;
+            blowoffStyle = clampPercent(blowoffStyle,0,3);
+            blowerStyle = clampPercent(blowerStyle,0,2);
+            gears = clampGearMode(gears);
+            dashboard = clampPercent(dashboard,0,2);
+            overrunStyle = supportsOverrun(engine) ? clampPercent(overrunStyle,0,3) : 0;
+            volume = clampPercent(volume,0,500);
+            shift = clampShiftStyle(shift);
+        }
+
+        private void load(SharedPreferences p, String k) {
+            engine=p.getInt(k+"engine",engine);
+            inductionMode=p.getInt(k+"induction",inductionMode);
+            blowoffStyle=p.getInt(k+"blowoff",blowoffStyle);
+            blowerStyle=p.getInt(k+"blower",blowerStyle);
+            gears=p.getInt(k+"gears",gears);
+            dashboard=p.getInt(k+"dashboard",dashboard);
+            overrunStyle=p.getInt(k+"overrun",overrunStyle);
+            volume=p.getInt(k+"volume",volume);
+            shift=p.getInt(k+"shift",shift);
+            validate();
+        }
+
+        private void save(SharedPreferences.Editor e, String k) {
+            e.putInt(k+"engine",engine).putInt(k+"induction",inductionMode)
+                    .putInt(k+"blowoff",blowoffStyle).putInt(k+"blower",blowerStyle)
+                    .putInt(k+"gears",gears).putInt(k+"dashboard",dashboard)
+                    .putInt(k+"overrun",overrunStyle).putInt(k+"volume",volume).putInt(k+"shift",shift);
+        }
+    }
+
+    public static boolean supportsOverrun(int engine) {
+        return supportsCombustionCharacter(engine) && engine != ENGINE_F1_V10;
+    }
+
+    public static DriveProfile profile(int index) {
+        synchronized (LOCK) { return new DriveProfile(profiles[index]); }
+    }
+
+    public static void setProfile(int index, DriveProfile profile) {
+        synchronized (LOCK) {
+            profile.validate();
+            profiles[index] = new DriveProfile(profile);
+        }
+    }
+
+    public static void setProfilesEnabled(boolean enabled) {
+        synchronized (LOCK) { profilesEnabled=enabled; }
+    }
+
+    public static void previewProfile(int index) {
+        synchronized (LOCK) { previewProfile=clampPercent(index,0,2); }
+    }
+
+    static void driveModeChanged(int mode) {
+        synchronized (LOCK) {
+            switch(mode) {
+                case 2: case 6: carProfile=0; break;
+                case 3: case 7: carProfile=1; break;
+                case 4: carProfile=2; break;
+                default: carProfile=-1;
+            }
+        }
+    }
+
+    private static int profileIndex() {
+        return profilesEnabled ? (carProfile < 0 ? previewProfile : carProfile) : -1;
+    }
+
+    private static DriveProfile selected() {
+        return profilesEnabled ? profiles[profileIndex()] : null;
+    }
+
+    private static int activeEngine() {
+        return profilesEnabled ? selected().engine : sEngineLayout;
+    }
+
+    public static void setGlobalOverrun(int style) {
+        synchronized (LOCK) { globalOverrun = clampPercent(style, 0, 3); }
+    }
+
+    public static void setEngineOverrun(int engine, int style) {
+        synchronized (LOCK) {
+            if (supportsOverrun(engine)) overrun[engine] = clampPercent(style, -1, 3);
+        }
+    }
+
     private static int sGearMode = 6;
     private static boolean sFollowDriveMode = true;
     private static int sShiftStyle = SHIFT_STYLE_NORMAL;
@@ -104,6 +307,13 @@ public final class EngineConfig {
     public static void load(Context context) {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         synchronized (LOCK) {
+            boolean legacyOverrun = !p.contains("overrun_default");
+            globalOverrun = clampPercent(p.getInt("overrun_default", 0), 0, 3);
+            profilesEnabled = p.getBoolean("drive_profiles", false);
+            for (int i=0; i<profiles.length; i++) {
+                profiles[i] = new DriveProfile(i);
+                profiles[i].load(p, "profile_"+i+"_");
+            }
             resetEngineDefaults();
             resetShiftDefaults();
             int oldLayout = p.getInt("engine_layout", p.getInt("cylinders", 4) == 3 ? ENGINE_3_CYL : ENGINE_STRAIGHT_4);
@@ -156,19 +366,12 @@ public final class EngineConfig {
             float legacyVolume = Math.max(0, Math.min(5,
                     p.getFloat("synth_volume", p.getFloat("car_volume", 0.65f) == 0 ? 0 : 2f)));
             for (int i = 0; i < ENGINE_COUNT; i++) {
-                boolean legacyTurbo = i == ENGINE_TURBO_4 ? sTurbo4 : i == ENGINE_V8_TWIN_TURBO ? sTurboV8tt : sTurbo;
-                induction[i] = clampPercent(p.getInt(key("induction", i), legacyTurbo ? TURBO : NONE), 0, 2);
-                blowoff[i] = clampPercent(p.getInt(key("blowoff", i), sTurboFlutter ? 1 : 0), 0, 3);
-                blower[i] = clampPercent(p.getInt(key("blower", i), 0), 0, 2);
-                pulley[i] = clampPercent(p.getInt(key("pulley", i), DEFAULT_RATIOS[blower[i]]), 100, 350);
-                whine[i] = clampPercent(p.getInt(key("whine", i), 65), 0, 100);
-                turboGain[i] = clampPercent(p.getInt(key("turbo_gain", i), sTurboVolume), 0, 100);
-                turboPeak[i] = clampPercent(p.getInt(key("turbo_peak", i), p.contains("turbo_psi") ?
-                        Math.round(sMaxBoostPsi / 1.45f) : 10), 1, 10);
-                blowerPeak[i] = clampPercent(p.getInt(key("blower_peak", i), 8), 1, 10);
+                overrun[i] = clampPercent(p.getInt(key("overrun", i), -1), -1, 3);
+                if (legacyOverrun && overrun[i] == 0) overrun[i] = -1;
                 sEngineVolume[i] = Math.max(0, Math.min(5,
                         p.getFloat(key("engine_volume", i), legacyVolume)));
             }
+            for (InductionSettings settings : induction) settings.load(p);
             sLoggingEnabled = p.getBoolean("logging_enabled", false);
             sVerboseLogging = p.getBoolean("verbose_logging", false);
             int[] gearModes = {4, 5, 6};
@@ -184,9 +387,13 @@ public final class EngineConfig {
     public static void save(Context context) {
         SharedPreferences.Editor e = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
         synchronized (LOCK) {
+            e.putInt("overrun_default", globalOverrun);
+            e.putBoolean("drive_profiles",profilesEnabled);
+            for(int i=0;i<profiles.length;i++) profiles[i].save(e,"profile_"+i+"_");
             e.putInt("engine_layout", sEngineLayout);
             e.putInt("synth_engine_layout", sEngineLayout);
             for (int i = 0; i < ENGINE_COUNT; i++) {
+                e.putInt(key("overrun",i),overrun[i]);
                 e.putBoolean(key("smooth", i), sSmooth[i]);
                 e.putBoolean(key("lumpy_cam", i), sLumpyCam[i]);
                 e.putBoolean(key("lumpy_idle", i), sLumpyIdle[i]);
@@ -206,15 +413,7 @@ public final class EngineConfig {
                 e.putInt(key("limiter_adjust", i), sLimiterAdjust[i]);
                 e.putFloat(key("engine_volume", i), sEngineVolume[i]);
             }
-            int active = sEngineLayout;
-            e.putInt(key("induction", active), induction[active]);
-            e.putInt(key("blowoff", active), blowoff[active]);
-            e.putInt(key("blower", active), blower[active]);
-            e.putInt(key("pulley", active), pulley[active]);
-            e.putInt(key("whine", active), whine[active]);
-            e.putInt(key("turbo_gain", active), turboGain[active]);
-            e.putInt(key("turbo_peak", active), turboPeak[active]);
-            e.putInt(key("blower_peak", active), blowerPeak[active]);
+            for (InductionSettings settings : induction) settings.save(e);
             e.putBoolean("turbo", sTurbo);
             e.putBoolean("turbo4_enabled", sTurbo4);
             e.putBoolean("turbo_v8tt_enabled", sTurboV8tt);
@@ -252,9 +451,12 @@ public final class EngineConfig {
 
     public static Snapshot snapshot() {
         synchronized (LOCK) {
-            int engine = clampEngineLayout(sEngineLayout);
-            boolean turbo = supportsTurbo(engine) && induction[engine] == TURBO;
-            boolean flutter = blowoff[engine] == 1;
+            DriveProfile p = selected();
+            int engine = activeEngine();
+            int gearMode = p == null ? sGearMode : p.gears;
+            InductionSettings tune = tuning(engine);
+            boolean turbo = supportsTurbo(engine) && (p == null ? tune.inductionMode : p.inductionMode) == TURBO;
+            boolean flutter = (p == null ? tune.blowoffStyle : p.blowoffStyle) == 1;
             return new Snapshot(
                     engine,
                     cylindersForLayout(engine),
@@ -264,7 +466,7 @@ public final class EngineConfig {
                     turbo,
                     sTurboType,
                     flutter,
-                    turboGain[engine],
+                    tune.turboVolume,
                     sMaxBoostPsi,
                     sSynthMode,
                     sPitchAdjust[engine],
@@ -278,16 +480,16 @@ public final class EngineConfig {
                     sMaxRpm[engine],
                     sOutputGainAdjust[engine],
                     sLimiterAdjust[engine],
-                    sGearMode,
-                    sShiftStyle,
+                    gearMode,
+                    p == null ? sShiftStyle : p.shift,
                     sAutoShiftSpeeds,
                     sShiftRpmPercent,
                     sEarlyShiftThrottlePercent,
                     sEarlyShiftRangePercent,
-                    shiftCopyForMode(sGearMode),
+                    shiftCopyForMode(gearMode),
                     sAutoStartOn,
                     sAutoStartDrive,
-                    sEngineVolume[engine],
+                    p == null ? sEngineVolume[engine] : p.volume / 100f,
                     sLoggingEnabled,
                     sVerboseLogging);
         }
@@ -295,58 +497,44 @@ public final class EngineConfig {
 
     public static void setEngineLayout(int engineLayout) {
         synchronized (LOCK) {
-            sEngineLayout = clampEngineLayout(engineLayout);
+            if (profilesEnabled) {
+                selected().engine = clampEngineLayout(engineLayout);
+                selected().validate();
+            } else sEngineLayout = clampEngineLayout(engineLayout);
         }
     }
 
     public static void setEngineType(boolean smooth, boolean lumpyCam, boolean lumpyIdle) {
         synchronized (LOCK) {
-            int engine = clampEngineLayout(sEngineLayout);
+            int engine = activeEngine();
             sSmooth[engine] = smooth;
             sLumpyCam[engine] = lumpyCam;
             sLumpyIdle[engine] = lumpyIdle;
         }
     }
 
-    public static void setTurboEnabled(boolean enabled) { setInduction(enabled ? TURBO : NONE); }
-
-    public static void setInduction(int mode) {
+    public static void setTurboEnabled(boolean enabled) {
         synchronized (LOCK) {
-            if (supportsTurbo(sEngineLayout)) induction[sEngineLayout] = clampPercent(mode, NONE, SUPERCHARGER);
+            if (!supportsTurbo(activeEngine())) return;
+            int mode = enabled ? TURBO : NONE;
+            if (profilesEnabled) selected().inductionMode = mode;
+            else induction[sEngineLayout].inductionMode = mode;
         }
     }
 
-    public static void setTurboFlutter(boolean flutter) { setBlowoff(flutter ? 1 : 0); }
-    public static void setBlowoff(int style) {
-        synchronized (LOCK) { blowoff[sEngineLayout] = clampPercent(style, 0, 3); }
-    }
-
-    public static void setBlower(int style) {
+    public static void setTurboFlutter(boolean enabled) {
         synchronized (LOCK) {
-            int i = sEngineLayout;
-            if (blower[i] == style) return;
-            blower[i] = clampPercent(style, 0, 2);
-            pulley[i] = DEFAULT_RATIOS[blower[i]];
-        }
-    }
-
-    public static void setPulley(int value) {
-        synchronized (LOCK) { pulley[sEngineLayout] = clampPercent(value, 100, 350); }
-    }
-
-    public static void setPeak(int tenths) {
-        synchronized (LOCK) {
-            int i = sEngineLayout;
-            (induction[i] == SUPERCHARGER ? blowerPeak : turboPeak)[i] = clampPercent(tenths, 1, 10);
+            if (profilesEnabled) selected().blowoffStyle = enabled ? 1 : 0;
+            else tuning(sEngineLayout).blowoffStyle = enabled ? 1 : 0;
         }
     }
 
     public static void setWhine(int value) {
-        synchronized (LOCK) { whine[sEngineLayout] = clampPercent(value, 0, 100); }
+        synchronized (LOCK) { tuning(activeEngine()).whineVolume = clampPercent(value, 0, 100); }
     }
 
     public static void setTurboVolume(int volume) {
-        synchronized (LOCK) { turboGain[sEngineLayout] = clampPercent(volume, 0, 100); }
+        synchronized (LOCK) { tuning(activeEngine()).turboVolume = clampPercent(volume, 0, 100); }
     }
 
     public static void setMaxBoostPsi(int psi) {
@@ -407,7 +595,7 @@ public final class EngineConfig {
 
     public static void setMaxRpm(int maxRpm) {
         synchronized (LOCK) {
-            sMaxRpm[clampEngineLayout(sEngineLayout)] = clampMaxRpm(maxRpm);
+            sMaxRpm[activeEngine()] = clampMaxRpm(maxRpm);
         }
     }
 
@@ -421,13 +609,15 @@ public final class EngineConfig {
 
     public static void setGears(int gearMode) {
         synchronized (LOCK) {
-            sGearMode = clampGearMode(gearMode);
+            if (profilesEnabled) selected().gears = clampGearMode(gearMode);
+            else sGearMode = clampGearMode(gearMode);
         }
     }
 
     public static void setShiftStyle(int shiftStyle) {
         synchronized (LOCK) {
-            sShiftStyle = clampShiftStyle(shiftStyle);
+            if (profilesEnabled) selected().shift = clampShiftStyle(shiftStyle);
+            else sShiftStyle = clampShiftStyle(shiftStyle);
         }
     }
 
@@ -476,7 +666,8 @@ public final class EngineConfig {
 
     public static void setCarVolume(float carVolume) {
         synchronized (LOCK) {
-            sEngineVolume[clampEngineLayout(sEngineLayout)] = Math.max(0, Math.min(5, carVolume));
+            if (profilesEnabled) selected().volume = clampPercent(Math.round(carVolume*100),0,500);
+            else sEngineVolume[clampEngineLayout(sEngineLayout)] = Math.max(0, Math.min(5, carVolume));
         }
     }
 
@@ -488,6 +679,8 @@ public final class EngineConfig {
     }
 
     public static final class Snapshot {
+        public final int profileIndex, dashboardStyle, overrunStyle, defaultOverrun, engineOverrun;
+        public final boolean hasCarMode;
         public final boolean followDriveMode;
         public final int engineLayout;
         public final int cylinders;
@@ -533,17 +726,26 @@ public final class EngineConfig {
                  float[] shiftSpeeds, boolean autoStartOn, boolean autoStartDrive,
                  float carVolume, boolean loggingEnabled, boolean verboseLogging) {
             this.engineLayout = engineLayout;
-            this.followDriveMode = sFollowDriveMode;
+            DriveProfile p = selected();
+            profileIndex = profileIndex();
+            hasCarMode = carProfile >= 0;
+            dashboardStyle = p == null ? -1 : p.dashboard;
+            defaultOverrun = globalOverrun;
+            engineOverrun = overrun[engineLayout];
+            overrunStyle = !supportsOverrun(engineLayout) ? 0 : p != null ? p.overrunStyle
+                    : engineOverrun < 0 ? defaultOverrun : engineOverrun;
+            this.followDriveMode = p == null && sFollowDriveMode;
             this.cylinders = cylinders;
             this.smooth = smooth;
             this.lumpyCam = lumpyCam;
             this.lumpyIdle = lumpyIdle;
-            inductionMode = supportsTurbo(engineLayout) ? induction[engineLayout] : NONE;
-            blowoffStyle = blowoff[engineLayout];
-            blowerStyle = blower[engineLayout];
-            whineVolume = whine[engineLayout];
-            pulleyRatio = pulley[engineLayout];
-            peakTenths = (inductionMode == SUPERCHARGER ? blowerPeak : turboPeak)[engineLayout];
+            InductionSettings tune = tuning(engineLayout);
+            inductionMode = supportsTurbo(engineLayout) ? (p == null ? tune.inductionMode : p.inductionMode) : NONE;
+            blowoffStyle = p == null ? tune.blowoffStyle : p.blowoffStyle;
+            blowerStyle = p == null ? tune.blowerStyle : p.blowerStyle;
+            whineVolume = tune.whineVolume;
+            pulleyRatio = tune.pulleyRatio;
+            peakTenths = inductionMode == SUPERCHARGER ? tune.blowerPeak : tune.turboPeak;
             this.turbo = turbo;
             this.turboType = turboType;
             this.turboFlutter = turboFlutter;
@@ -672,7 +874,7 @@ public final class EngineConfig {
 
     private static void setCurrentAdjust(int[] values, int value) {
         synchronized (LOCK) {
-            values[clampEngineLayout(sEngineLayout)] = clampAdjust(value);
+            values[activeEngine()] = clampAdjust(value);
         }
     }
 
@@ -728,7 +930,7 @@ public final class EngineConfig {
         return engine != ENGINE_F1_V10 && engine != ENGINE_FUTURISTIC && engine != ENGINE_FUTURISTIC_B;
     }
 
-    public static void setFollowDriveMode(boolean enabled) { synchronized (LOCK) { sFollowDriveMode = enabled; } }
+    public static void setFollowDriveMode(boolean enabled) { synchronized (LOCK) { if (!profilesEnabled) sFollowDriveMode = enabled; } }
 
     public static String engineProfileName(int engineLayout) {
         return ENGINE_PROFILES[clampEngineLayout(engineLayout)];
@@ -765,10 +967,7 @@ public final class EngineConfig {
     }
 
     private static int clampGearMode(int value) {
-        // 0 = no gearbox (direct drive). 6 = locked six-speed used with shift styles.
-        if (value == 0 || value == 6) return value;
-        if (value == 4 || value == 5) return value; // keep reading old prefs without crashing
-        return 6;
+        return value == 0 || value == 4 || value == 5 ? value : 6;
     }
 
     public static boolean hasGearbox(int gearMode) {
