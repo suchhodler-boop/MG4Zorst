@@ -1,5 +1,9 @@
-## What's new since v0.2.3
+## What's new since v0.2.4
 
-- Fixed automatic dial opening when you return to MG4Zorst while it is already running. No force stop is needed.
-- The Startup option is now called **Open dials when app opens**. Your existing preference and dashboard selection carry over.
-- Audio autostart is unchanged. It will not bring MG4Zorst to the foreground over another app.
+- Added optional Drive Profiles for ECO/Snow, Normal/Custom and Sports. Save an engine, induction sound, gearbox, overrun, dashboard and volume for each. Turning profiles off restores your usual setup.
+- Added procedural lift-off sounds: Off, Subtle, Sport and Aggressive.
+- Forced Induction and Overrun now have global defaults and per-engine overrides. Active drive profiles take priority.
+- Choose continuous drive or a 4-, 5- or 6-speed gearbox independently of shift style.
+- Added a new MG4 exhaust icon and in-app installation for future updates. Android may ask for confirmation. Save APK is still available for manual installation.
+
+Upgrading from v0.2.4 or earlier? Install this APK manually once to get the new updater.

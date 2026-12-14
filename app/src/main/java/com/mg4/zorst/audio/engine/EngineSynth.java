@@ -234,6 +234,7 @@ final class EngineSynth {
         double dLoad = this.sim.load();
         double dPedal = this.sim.pedal();
         boolean zOverrun = this.sim.overrun();
+        burn(zOverrun, dPedal);
         boolean z2 = (!zFiring || this.sim.limiter() || zOverrun) ? false : true;
         boolean z3 = (zOverrun && this.sim.overrunTime() < 2.5d && map > 2000.0d) || this.sim.limiter();
         boolean zCranking = this.sim.cranking();
@@ -599,6 +600,8 @@ final class EngineSynth {
     }
 
     private void switchProfile(EngineProfile engineProfile) {
+        heat = captured = 0;
+        lastLift = -1;
         this.active = engineProfile;
         for (int i = 0; i < MAX_CYL; i++) {
             this.pulsePos[i] = -1.0d;
@@ -611,6 +614,25 @@ final class EngineSynth {
         }
     }
 
+    int overrunStyle;
+    private final java.util.Random pops = new java.util.Random(3579);
+    private double nextPop, lastLift, heat, captured, hit;
+    private int group;
+
+    // Capture load once on lift, then cluster releases on actual firing events.
+    private void burn(boolean coast,double pedal) {
+        if(!coast){
+            heat+=(pedal-heat)*.029;
+            lastLift=-1;
+            return;
+        }
+        if(lastLift<0){
+            captured=Math.sqrt(heat)*clamp((sim.rpm()-1450)/3000,.08,1);
+            nextPop=.051+.058*pops.nextDouble();
+            group=0;hit=0;
+        }
+        lastLift=sim.overrunTime();
+    }
     private void fire(int i, int i2, boolean z, boolean z2, boolean z3, double d) {
         double dMax;
         double d2;
@@ -620,9 +642,27 @@ final class EngineSynth {
             dMax = ((this.load * 0.68d) + 0.32d) * this.cylGain[i] * Math.max(0.3d, (this.rnd.nextGaussian() * d3) + 1.0d);
             double d4 = this.load;
             d2 = (0.5d * d4 * d4) + MUTE_SEC;
-        } else if (z3 && this.rnd.nextDouble() < 0.014d) {
-            dMax = 1.4d;
-            d2 = 1.6d;
+        } else if (sim.limiter() && !sim.overrun() && this.rnd.nextDouble() < .014) {
+            dMax = 1.4;
+            d2 = 1.6;
+        } else if(overrunStyle>0 && z3 && lastLift>=0 && captured>.11){
+            double tail=overrunStyle==1?.94:overrunStyle==2?1.64:2.38;
+            double energy=captured*Math.exp(-lastLift/tail);
+            if(lastLift>=nextPop && lastLift<tail*(.48+.52*captured)){
+                if(group==0){
+                    group=1+pops.nextInt(overrunStyle+1);
+                    hit=(.67+.54*pops.nextDouble())*(overrunStyle==1?.56:overrunStyle==2?.99:1.34);
+                }
+                hit*=.9;
+                group--;
+                nextPop=lastLift+(group>0?.036+.051*pops.nextDouble():
+                      (.13+.226*pops.nextDouble())*(1.38-.18*overrunStyle)*(1.32-.45*energy));
+                dMax=.17+energy*hit;
+                d2=.03+energy*hit*(overrunStyle==1?.18:overrunStyle==2?.58:1.06);
+            }else{
+                dMax=.12+energy*(.025+.055*pops.nextDouble());
+                d2=.02;
+            }
         } else {
             dMax = z2 ? 0.13d : 0.12d;
             d2 = 0.02d;
