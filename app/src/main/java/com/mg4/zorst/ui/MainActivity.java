@@ -115,11 +115,38 @@ public final class MainActivity extends Activity {
         DiagnosticLogger.configure(this, config.loggingEnabled, config.verboseLogging);
         DiagnosticLogger.log("ui", "main created version=" + currentVersion());
         setContentView(buildShell());
-        if (getSharedPreferences("dashboard", MODE_PRIVATE).getBoolean("openOnLaunch", false)) {
-            showGaugePage(true);
-        }
         applyFullscreen();
         mHandler.postDelayed(() -> checkForUpdates(false), 900);
+    }
+
+    // Track settings separately so returning to the dials never dismisses update prompts.
+    private final java.util.ArrayList<Dialog> settingsDialogs = new java.util.ArrayList<>();
+
+    private Dialog settingsDialog() {
+        return new Dialog(this) {
+            @Override protected void onStart() {
+                super.onStart();
+                settingsDialogs.add(this);
+            }
+
+            @Override protected void onStop() {
+                settingsDialogs.remove(this);
+                super.onStop();
+            }
+        };
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        // A warm launcher return starts the same activity. Window focus also changes
+        // when a dialog closes, so it is not a reliable signal for opening the dials.
+        if (getSharedPreferences("dashboard", MODE_PRIVATE).getBoolean("openOnLaunch", false)) {
+            for (int i = settingsDialogs.size() - 1; i >= 0; i--) {
+                settingsDialogs.get(i).dismiss();
+            }
+            if (!mShowingGaugePage) showGaugePage(true);
+        }
     }
 
     @Override
@@ -368,7 +395,7 @@ public final class MainActivity extends Activity {
 
     private void showStartupDialog() {
         EngineConfig.load(this);
-        final Dialog dialog = new Dialog(this);
+        final Dialog dialog = settingsDialog();
         LinearLayout panel = dialogPanel("STARTUP & VOLUME", "");
         LinearLayout startupColumns = new LinearLayout(this);
         LinearLayout levels = configColumn("Levels");
@@ -413,7 +440,7 @@ public final class MainActivity extends Activity {
         automation.addView(autoOn, matchWrap());
         automation.addView(autoDrive, matchWrap());
         android.content.SharedPreferences dashboard = getSharedPreferences("dashboard", MODE_PRIVATE);
-        CheckBox instruments = check("Open instruments on launch", dashboard.getBoolean("openOnLaunch", false));
+        CheckBox instruments = check("Open dials when app opens", dashboard.getBoolean("openOnLaunch", false));
         instruments.setOnCheckedChangeListener((v, checked) ->
                 dashboard.edit().putBoolean("openOnLaunch", checked).apply());
         automation.addView(instruments, matchWrap());
@@ -439,7 +466,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showTestDialog() {
-        final Dialog dialog = new Dialog(this);
+        final Dialog dialog = settingsDialog();
         LinearLayout panel = dialogPanel("TEST", "");
         LinearLayout testColumns = new LinearLayout(this);
         LinearLayout inputs = configColumn("Manual inputs");
@@ -509,7 +536,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showSynthModeDialog() {
-        final Dialog dialog = new Dialog(this);
+        final Dialog dialog = settingsDialog();
         LinearLayout panel = dialogPanel("SYNTH MODES", "Use these to isolate the crackle source");
 
         EngineConfig.Snapshot config = EngineConfig.snapshot();
@@ -539,7 +566,7 @@ public final class MainActivity extends Activity {
 
     private void showAudioRouteDialog() {
         if (!audioDiagnosticsEnabled()) return;
-        final Dialog dialog = new Dialog(this);
+        final Dialog dialog = settingsDialog();
         LinearLayout panel = dialogPanel("AUDIO ROUTE", "Route test uses fixed 100% volume");
 
         int current = SignalState.getAudioRoute();
@@ -588,7 +615,7 @@ public final class MainActivity extends Activity {
 
     private void showEngineConfigDialog() {
         EngineConfig.load(this);
-        final Dialog dialog = new Dialog(this);
+        final Dialog dialog = settingsDialog();
         LinearLayout panel = dialogPanel("ENGINE CONFIGURATION", "");
 
         LinearLayout columns = new LinearLayout(this);
@@ -713,7 +740,7 @@ public final class MainActivity extends Activity {
 
     private void showGearboxDialog() {
         EngineConfig.load(this);
-        final Dialog dialog = new Dialog(this);
+        final Dialog dialog = settingsDialog();
         EngineConfig.Snapshot snapshot = EngineConfig.snapshot();
         boolean boxed = EngineConfig.hasGearbox(snapshot.gearMode);
         LinearLayout panel = dialogPanel("GEARBOX", boxed ? "6-speed automatic" : "No gearbox / direct drive");
@@ -808,7 +835,7 @@ public final class MainActivity extends Activity {
 
     private void showInductionDialog(Runnable onClose) {
         EngineConfig.load(this);
-        Dialog dialog = new Dialog(this);
+        Dialog dialog = settingsDialog();
         if (onClose != null) dialog.setOnDismissListener(d -> onClose.run());
         LinearLayout panel = dialogPanel("FORCED INDUCTION", "");
         LinearLayout heading = (LinearLayout) panel.getChildAt(0);
@@ -951,7 +978,7 @@ public final class MainActivity extends Activity {
 
     private void showAdvancedAudioDialog() {
         EngineConfig.load(this);
-        final Dialog dialog = new Dialog(this);
+        final Dialog dialog = settingsDialog();
         EngineConfig.Snapshot snapshot = EngineConfig.snapshot();
         LinearLayout panel = dialogPanel("ADVANCED AUDIO", "These can make the sound ugly fast");
         TextView warning = label("Use small changes. Gain and limiter affect clipping, distortion, and speaker harshness.", 14, MUTED);
@@ -979,7 +1006,7 @@ public final class MainActivity extends Activity {
         EngineConfig.Snapshot snapshot = EngineConfig.snapshot();
         DiagnosticLogger.configure(this, snapshot.loggingEnabled, snapshot.verboseLogging);
 
-        final Dialog dialog = new Dialog(this);
+        final Dialog dialog = settingsDialog();
         LinearLayout panel = dialogPanel("DIAGNOSTICS + LOGS", "Writes MG4Zorst-diagnostic-log.txt to Downloads");
 
         CheckBox logging = check("Logging enabled", snapshot.loggingEnabled);
@@ -1043,7 +1070,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showAudioOutputDialog() {
-        final Dialog dialog = new Dialog(this);
+        final Dialog dialog = settingsDialog();
         LinearLayout panel = dialogPanel("OUTPUT DEVICE", "");
         TextView route = label("Stream: " + SignalState.getAudioRouteName(), 16, TEXT);
         panel.addView(route, matchWrap());

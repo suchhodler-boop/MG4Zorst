@@ -8,6 +8,14 @@ braking. Choose from 18 engine profiles and three instrument layouts.
 
 ![Futuristic dashboard with a blue RPM ribbon, gear, speed, throttle, boost and animated road](docs/screenshots/futuristic.png)
 
+## What's new in 0.2.4
+
+Enable **Startup > Open dials when app opens** to go straight to your saved
+dashboard, even when MG4Zorst is already running in the background. Your
+existing preference carries over. Audio autostart stays in the background.
+
+[Release notes](https://github.com/suchhodler-boop/MG4Zorst/releases/tag/v0.2.4)
+
 ## What's new in 0.2.3
 
 Choose **NA**, **Turbo** or **Supercharger** directly in Engine Configuration.
@@ -151,7 +159,7 @@ Use the Android SDK with platform 28 and a compatible JDK:
 .\tools\sign_release.ps1
 ```
 
-Output: `app/build/outputs/apk/release/MG4Zorst-0.2.3-platform-signed.apk`.
+Output: `app/build/outputs/apk/release/MG4Zorst-0.2.4-platform-signed.apk`.
 The release uses the existing platform key and v1 signing for the MG head unit.
 The APK does not package engine WAV/RAW banks or a native engine-sim core.
 
