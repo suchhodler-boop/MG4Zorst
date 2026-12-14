@@ -28,7 +28,7 @@ final class EngineSynth {
     private EngineProfile active;
     private double boost;
 
-    /** Current turbo boost 0..1 (1.0 = full / 1 bar on the cluster). */
+    /** Current manifold boost 0..1 (1.0 = full / 1 bar on the cluster). */
     double boost() {
         return boost;
     }
@@ -51,7 +51,20 @@ final class EngineSynth {
     private volatile boolean muted;
     private volatile boolean reopen;
     private double rpm;
-    private double scPhase;
+    private final RootsVoice[] blowers = {new RootsVoice(0), new RootsVoice(1), new RootsVoice(2)};
+    private int blowerStyle;
+    private double ratio = 2.36, peak = 1;
+
+    void induction(int mode, int release, int style, double pulley, double peakBar) {
+        if (mode != chargerMode) {
+            boost = bovEnv = flutterTime = 0;
+            chargerMode = mode;
+        }
+        turboFlutter.select(mode == CHARGER_TURBO_FLUTTER ? release : 0);
+        blowerStyle = Math.max(0, Math.min(2, style));
+        ratio = clamp(pulley, 1, 3.5);
+        peak = clamp(peakBar, .1, 1);
+    }
     private final SoundSource sim;
     private double starterPhase;
     private volatile boolean stopping;
@@ -260,6 +273,7 @@ final class EngineSynth {
         this.lastBlockLoad = d15;
         if (z4) {
             double dClamp3 = z2 ? clamp(Math.pow(this.load, 1.6d) * Math.pow(clamp((this.sim.rpm() - 2000.0d) / 2500.0d, 0.0d, 1.0d), 1.5d), 0.0d, 1.0d) : 0.0d;
+            dClamp3 *= peak;
             double d17 = this.boost;
             if (i5 == CHARGER_TURBO_FLUTTER) {
                 if (this.turboFlutter.update(dPedal, d17, zFiring && !this.muted, BLOCK / 44100.0d)) {
@@ -280,15 +294,17 @@ final class EngineSynth {
             this.boost = dMin3;
             this.whoosh.bandpass((dMin3 * 2600.0d) + 900.0d, 1.2d, 44100.0d);
         } else {
-            dLoad = dLoad;
-            this.boost = 0.0d;
+            // The bypass opens on lift. Rotor speed stays coupled to the crank.
+            boost = i5 == CHARGER_SUPERCHARGER && zFiring && !muted
+                    ? peak * clamp((dPedal - .07) / .93, 0, 1)
+                    * clamp(Math.sqrt(Math.max(0, sim.rpm()) / 4200) * ratio / 2.36, 0, 1) : 0;
             this.turboFlutter.update(0.0d, 0.0d, false, BLOCK / 44100.0d);
         }
         double d19 = this.boost;
         double d20 = (((0.88d * d19) + 0.12d) * 3700.0d) + 1800.0d;
         double dPow = (z4 && zFiring) ? Math.pow(d19, 2.2d) * 0.12d : 0.0d;
-        double dMin4 = Math.min(9000.0d, this.rpm * 0.42d);
-        double dClamp4 = (i5 == CHARGER_SUPERCHARGER && zFiring) ? ((this.load * 0.75d) + 0.25d) * 0.4d * clamp(this.rpm / 6000.0d, 0.1d, 1.5d) : 0.0d;
+        double blowerGain = zFiring ? 2.1 * Math.sqrt(peak / .8) : 0;
+        double shaftRpm = sim.rpm();
         double d21 = this.chargerVolume;
         int i6 = i5;
         double dMin5 = ((this.load * 1700.0d) + 320.0d + (Math.min(this.rpm, 12000.0d) * 0.18d)) * engineProfile.brightness * (z4 ? 0.85d : 1.0d);
@@ -497,13 +513,8 @@ final class EngineSynth {
             double dProcess3 = this.valvetrain.process(noise() * ((Math.abs(Math.sin(this.crank * 0.03490658503988659d)) * 0.5d) + 0.5d)) * dClamp5;
             int i17 = i;
             if (i17 == CHARGER_SUPERCHARGER) {
-                double d60 = this.scPhase + ((dMin4 * 6.283185307179586d) / 44100.0d);
-                this.scPhase = d60;
-                if (d60 > 6.283185307179586d) {
-                    this.scPhase = d60 - 6.283185307179586d;
-                }
                 i3 = i2;
-                dSin = (Math.sin(this.scPhase) + (Math.sin(this.scPhase * 2.0d) * 0.35d) + (Math.sin(this.scPhase * 3.0d) * 0.15d)) * dClamp4;
+                dSin = blowers[blowerStyle].next(shaftRpm, dPedal, ratio) * blowerGain;
                 d5 = dProcess3;
             } else {
                 i3 = i2;

@@ -89,9 +89,13 @@ public final class ZorstSynthEngine {
         state.maxRpm = config.maxRpm;
         state.ready = signal.ready;
         state.volume = SignalState.getMasterVolume();
-        // F1 / Futuristic have no turbo path; snapshot.turbo is already forced off for them.
-        state.charger = config.turbo ? (config.turboFlutter ? 2 : 1) : 0;
-        state.chargerVolume = config.turboVolume / 100.0;
+        boolean blower = config.inductionMode == EngineConfig.SUPERCHARGER;
+        state.charger = blower ? 3 : config.turbo ? (config.blowoffStyle == 0 ? 1 : 2) : 0;
+        state.blowoffStyle = config.blowoffStyle;
+        state.blowerStyle = config.blowerStyle;
+        state.pulleyRatio = config.pulleyRatio / 100.0;
+        state.peakBar = config.peakTenths / 10.0;
+        state.chargerVolume = (blower ? config.whineVolume : config.turboVolume) / 100.0;
         state.lumpyCam = config.lumpyCam;
         state.lumpyIdle = config.lumpyIdle;
         if (config.engineLayout == EngineConfig.ENGINE_F1_V10) {
