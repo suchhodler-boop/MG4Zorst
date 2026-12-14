@@ -58,7 +58,7 @@ import java.util.Locale;
 public final class MainActivity extends Activity {
     private static final int REQUEST_WRITE_STORAGE_FOR_UPDATE = 41;
     private static final int REQUEST_WRITE_STORAGE_FOR_LOG = 42;
-    private static final String FALLBACK_VERSION = "0.2.8";
+    private static final String FALLBACK_VERSION = "0.2.9";
     private static final java.util.concurrent.atomic.AtomicBoolean updating = new java.util.concurrent.atomic.AtomicBoolean();
     private static final String PUBLISHED_VERSION_PREFIX = "Published version: ";
     private static final String RELEASES_LATEST_URL = "https://api.github.com/repos/suchhodler-boop/MG4Zorst/releases/latest";
@@ -1173,6 +1173,12 @@ public final class MainActivity extends Activity {
                     else s.turboVolume = volume;
                     EngineConfig.setInductionSettings(s);
                 });
+        if (!sc) {
+            inductionSlider(tuning, "BOV volume", s.bovVolume, false, 300, volume -> {
+                s.bovVolume = volume;
+                EngineConfig.setInductionSettings(s);
+            });
+        }
         if (sc) {
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1204,6 +1210,10 @@ public final class MainActivity extends Activity {
     }
 
     private void inductionSlider(LinearLayout column, String name, int initial, boolean bar, IntValueListener apply) {
+        inductionSlider(column, name, initial, bar, bar ? 10 : 100, apply);
+    }
+
+    private void inductionSlider(LinearLayout column, String name, int initial, boolean bar, int max, IntValueListener apply) {
         LinearLayout row = new LinearLayout(this);
         row.setPadding(0, 10, 0, 0);
         row.addView(label(name, 21, TEXT), new LinearLayout.LayoutParams(0,-2,1));
@@ -1215,7 +1225,7 @@ public final class MainActivity extends Activity {
         seek.setThumbTintList(android.content.res.ColorStateList.valueOf(ACCENT));
         seek.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.rgb(86,218,244)));
         int min = bar ? 1 : 0;
-        seek.setMax(bar ? 9 : 100);
+        seek.setMax(max - min);
         seek.setProgress(initial-min);
         SeekBar.OnSeekBarChangeListener listener = new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar slider, int progress, boolean user) {

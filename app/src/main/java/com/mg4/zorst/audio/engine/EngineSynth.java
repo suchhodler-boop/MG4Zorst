@@ -234,9 +234,9 @@ final class EngineSynth {
         double dLoad = this.sim.load();
         double dPedal = this.sim.pedal();
         boolean zOverrun = this.sim.overrun();
-        burn(zOverrun, dPedal);
+        burn(zOverrun || liftSeconds >= 0, dPedal);
         boolean z2 = (!zFiring || this.sim.limiter() || zOverrun) ? false : true;
-        boolean z3 = (zOverrun && this.sim.overrunTime() < 2.5d && map > 2000.0d) || this.sim.limiter();
+        boolean z3 = ((zOverrun || liftSeconds >= 0) && lastLift < 2.5d && map > 2000.0d) || this.sim.limiter();
         boolean zCranking = this.sim.cranking();
         if (this.stopping) {
             double d9 = this.fade - 0.09674980926016967d;
@@ -512,6 +512,7 @@ final class EngineSynth {
             double d59 = this.throttle * ((this.rpm / 6500.0d) + 0.25d);
             double dProcess2 = (this.intakeRes.process(dSin4) * d59 * 0.9d) + (this.intakeHiss.process(noise()) * d59 * 0.12d);
             double dProcess3 = this.valvetrain.process(noise() * ((Math.abs(Math.sin(this.crank * 0.03490658503988659d)) * 0.5d) + 0.5d)) * dClamp5;
+            double release = 0;
             int i17 = i;
             if (i17 == CHARGER_SUPERCHARGER) {
                 i3 = i2;
@@ -533,11 +534,11 @@ final class EngineSynth {
                     if (this.bovEnv > 1.0E-4d) {
                         double dProcess4 = this.bovFilter.process(noise());
                         double d62 = this.bovEnv;
-                        dSin += dProcess4 * d62 * 1.4d;
+                        release += dProcess4 * d62 * 1.4d;
                         this.bovEnv = d62 * 0.9999d;
                     }
                     if (i5 == CHARGER_TURBO_FLUTTER) {
-                        dSin += this.turboFlutter.next();
+                        release += this.turboFlutter.next();
                     } else {
                         double d63 = this.flutterTime;
                         if (d63 > 0.0d) {
@@ -547,13 +548,14 @@ final class EngineSynth {
                             this.flutterPhase = d65;
                             double dProcess5 = this.flutterFilter.process(noise()) * Math.pow(Math.max(0.0d, Math.sin(d65)), 4.0d);
                             double d66 = this.flutterEnv;
-                            dSin += dProcess5 * d66 * 9.0d;
+                            release += dProcess5 * d66 * 9.0d;
                             this.flutterEnv = d66 * 0.99996d;
                         }
                     }
                 }
             }
-            double d67 = dSin * d;
+            // 100% matches the previous release at its default 70% turbo level.
+            double d67 = dSin * d + release * .70 * bovGain;
             if (zCranking) {
                 double dSin5 = this.starterPhase + ((((this.rpm * 5.2d) + (Math.sin(((this.crank / 720.0d) * 2.0d) * 3.141592653589793d) * 40.0d)) * 6.283185307179586d) / 44100.0d);
                 this.starterPhase = dSin5;
@@ -614,6 +616,7 @@ final class EngineSynth {
         }
     }
 
+    double liftSeconds = -1, bovGain = 2;
     int overrunStyle;
     private final java.util.Random pops = new java.util.Random(3579);
     private double nextPop, lastLift, heat, captured, hit;
@@ -631,7 +634,7 @@ final class EngineSynth {
             nextPop=.051+.058*pops.nextDouble();
             group=0;hit=0;
         }
-        lastLift=sim.overrunTime();
+        lastLift = liftSeconds >= 0 ? liftSeconds : sim.overrunTime();
     }
     private void fire(int i, int i2, boolean z, boolean z2, boolean z3, double d) {
         double dMax;
@@ -645,7 +648,11 @@ final class EngineSynth {
         } else if (sim.limiter() && !sim.overrun() && this.rnd.nextDouble() < .014) {
             dMax = 1.4;
             d2 = 1.6;
-        } else if(overrunStyle>0 && z3 && lastLift>=0 && captured>.11){
+        } else {
+            dMax = z2 ? 0.13d : 0.12d;
+            d2 = 0.02d;
+        }
+        if (overrunStyle > 0 && z3 && lastLift >= 0 && captured > .11 && !sim.limiter()) {
             double tail=overrunStyle==1?.94:overrunStyle==2?1.64:2.38;
             double energy=captured*Math.exp(-lastLift/tail);
             if(lastLift>=nextPop && lastLift<tail*(.48+.52*captured)){
@@ -657,15 +664,11 @@ final class EngineSynth {
                 group--;
                 nextPop=lastLift+(group>0?.036+.051*pops.nextDouble():
                       (.13+.226*pops.nextDouble())*(1.38-.18*overrunStyle)*(1.32-.45*energy));
-                dMax=.17+energy*hit;
-                d2=.03+energy*hit*(overrunStyle==1?.18:overrunStyle==2?.58:1.06);
-            }else{
-                dMax=.12+energy*(.025+.055*pops.nextDouble());
-                d2=.02;
+                dMax += .05 + energy*hit;
+                d2 += .01 + energy*hit*(overrunStyle==1?.18:overrunStyle==2?.58:1.06);
+            } else {
+                dMax += energy*(.025+.055*pops.nextDouble());
             }
-        } else {
-            dMax = z2 ? 0.13d : 0.12d;
-            d2 = 0.02d;
         }
         this.pulsePos[i] = 0.0d;
         if (this.active.diesel && z) {

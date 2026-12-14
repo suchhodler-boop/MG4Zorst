@@ -1,9 +1,5 @@
-## What's new since v0.2.4
+## What's new since v0.2.8
 
-- Added optional Drive Profiles for ECO/Snow, Normal/Custom and Sports. Save an engine, induction sound, gearbox, overrun, dashboard and volume for each. Turning profiles off restores your usual setup.
-- Added procedural lift-off sounds: Off, Subtle, Sport and Aggressive.
-- Forced Induction and Overrun now have global defaults and per-engine overrides. Active drive profiles take priority.
-- Choose continuous drive or a 4-, 5- or 6-speed gearbox independently of shift style.
-- Added a new MG4 exhaust icon and in-app installation for future updates. Android may ask for confirmation. Save APK is still available for manual installation.
-
-Upgrading from v0.2.4 or earlier? Install this APK manually once to get the new updater.
+- Reduced supercharger static at idle and during gentle take-off on Hellcat, Classic Roots and Street Blower.
+- Fixed a volume dip when lifting off the accelerator while driving with overrun enabled. Parked revving is unchanged.
+- Added a separate BOV volume slider under Forced Induction > Turbo. Standard BOV, Flutter, Surge and Snap now default to 200%, adjustable from 0% to 300% without changing boost volume.

@@ -8,7 +8,15 @@ braking. Choose from 18 engine profiles and three instrument layouts.
 
 ![Futuristic dashboard with a blue RPM ribbon, gear, speed, throttle, boost and animated road](docs/screenshots/futuristic.png)
 
-## What's new in 0.2.8
+## What's new in 0.2.9
+
+- Reduced supercharger static at idle and during gentle take-off on Hellcat, Classic Roots and Street Blower.
+- Fixed a volume dip when lifting off the accelerator while driving with overrun enabled. Parked revving is unchanged.
+- Added a separate BOV volume slider under Forced Induction > Turbo. Standard BOV, Flutter, Surge and Snap now default to 200%, adjustable from 0% to 300% without changing boost volume.
+
+[Release notes](https://github.com/suchhodler-boop/MG4Zorst/releases/tag/v0.2.9)
+
+## Version 0.2.8
 
 - Added optional Drive Profiles for ECO/Snow, Normal/Custom and Sports. Save an engine, induction sound, gearbox, overrun, dashboard and volume for each. Turning profiles off restores your usual setup.
 - Added procedural lift-off sounds: Off, Subtle, Sport and Aggressive.
@@ -172,7 +180,7 @@ Use the Android SDK with platform 28 and a compatible JDK:
 .\tools\sign_release.ps1
 ```
 
-Output: `app/build/outputs/apk/release/MG4Zorst-0.2.8-platform-signed.apk`.
+Output: `app/build/outputs/apk/release/MG4Zorst-0.2.9-platform-signed.apk`.
 The release uses the existing platform key and v1 signing for the MG head unit.
 The APK does not package engine WAV/RAW banks or a native engine-sim core.
 
