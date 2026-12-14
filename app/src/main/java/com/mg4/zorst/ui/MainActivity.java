@@ -255,11 +255,11 @@ public final class MainActivity extends Activity {
         LinearLayout settings = new LinearLayout(this);
         settings.setOrientation(LinearLayout.VERTICAL);
         settings.addView(label("CONFIGURATION",16,MUTED),matchWrap());
-        String[] titles={"Engine","Gearbox","Turbo","Startup","Test","Diagnostics"};
+        String[] titles={"Engine","Gearbox","Forced Induction","Startup","Test","Diagnostics"};
         int[] icons={android.R.drawable.ic_menu_manage,android.R.drawable.ic_menu_sort_by_size,
                 android.R.drawable.ic_menu_compass,android.R.drawable.ic_lock_power_off,
                 android.R.drawable.ic_media_play,android.R.drawable.ic_menu_info_details};
-        Runnable[] actions={this::showEngineConfigDialog,this::showGearboxDialog,this::showTurboDialog,
+        Runnable[] actions={this::showEngineConfigDialog,this::showGearboxDialog,this::showInductionDialog,
                 this::showStartupDialog,this::showTestDialog,this::showDiagnosticsDialog};
         for(int row=0;row<3;row++) {
             LinearLayout pair=new LinearLayout(this);
@@ -404,7 +404,9 @@ public final class MainActivity extends Activity {
 
         EngineConfig.Snapshot config = EngineConfig.snapshot();
         SeekBar carVolume = addSlider(levels, "Car mode volume", Math.round(config.carVolume * 100f), 0, 500);
-        SeekBar turboVolume = addSlider(levels, "Turbo volume", config.turboVolume, 0, 100);
+        boolean sc = config.inductionMode == EngineConfig.SUPERCHARGER;
+        SeekBar turboVolume = addSlider(levels, sc ? "Whine volume" : "Turbo volume",
+                sc ? config.whineVolume : config.turboVolume, 0, 100);
         turboVolume.setEnabled(EngineConfig.supportsTurbo(config.engineLayout));
         CheckBox autoOn = check("Auto start on", config.autoStartOn);
         CheckBox autoDrive = check("Auto start drive", config.autoStartDrive);
@@ -452,9 +454,10 @@ public final class MainActivity extends Activity {
 
         EngineConfig.Snapshot config = EngineConfig.snapshot();
         boolean turboOk = EngineConfig.supportsTurbo(config.engineLayout);
-        CheckBox turbo = check("Turbo", turboOk && config.turbo);
-        turbo.setEnabled(turboOk);
-        controls.addView(turbo, matchWrap());
+        Button induction = actionButton("Forced Induction");
+        induction.setEnabled(turboOk);
+        induction.setOnClickListener(v -> showInductionDialog());
+        controls.addView(induction, matchWrap());
         LinearLayout gears = new LinearLayout(this);
         gears.setOrientation(LinearLayout.HORIZONTAL);
         gears.setGravity(Gravity.CENTER);
@@ -462,11 +465,6 @@ public final class MainActivity extends Activity {
         Button gearbox = actionButton("Gearbox");
         gearbox.setOnClickListener(v -> showGearboxDialog());
         gears.addView(gearbox, equalButtonParams());
-        turbo.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (!EngineConfig.supportsTurbo(EngineConfig.snapshot().engineLayout)) return;
-            EngineConfig.setTurboEnabled(isChecked);
-            EngineConfig.save(this);
-        });
 
         LinearLayout buttons = new LinearLayout(this);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
@@ -482,11 +480,11 @@ public final class MainActivity extends Activity {
         });
         buttons.addView(run, equalButtonParams());
 
-        Button turboTest = actionButton("Turbo Test");
+        Button turboTest = actionButton("Induction Test");
         turboTest.setEnabled(turboOk);
         turboTest.setOnClickListener(v -> {
             if (!EngineConfig.supportsTurbo(EngineConfig.snapshot().engineLayout)) return;
-            runTurboTest();
+            runInductionTest();
         });
         buttons.addView(turboTest, equalButtonParams());
 
@@ -598,6 +596,15 @@ public final class MainActivity extends Activity {
         columns.setPadding(0, 4, 0, 4);
 
         EngineConfig.Snapshot snapshot = EngineConfig.snapshot();
+        if (EngineConfig.supportsTurbo(snapshot.engineLayout)) {
+            LinearLayout heading = (LinearLayout) panel.getChildAt(0);
+            LinearLayout induction = new LinearLayout(this);
+            induction.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, 56);
+            params.rightMargin = 32;
+            heading.addView(induction, 1, params);
+            drawEngineInduction(induction);
+        }
         LinearLayout left = configColumn("Engine");
         int[] engineOptions = {
                 EngineConfig.ENGINE_3_CYL,
@@ -672,7 +679,7 @@ public final class MainActivity extends Activity {
         }
         if (!EngineConfig.supportsTurbo(snapshot.engineLayout)) {
             character.addView(label("No turbo", 16, TEXT), matchWrap());
-            character.addView(label("Turbo and flutter are unavailable for this engine", 14, MUTED), matchWrap());
+            character.addView(label("Forced induction is unavailable for this engine", 14, MUTED), matchWrap());
         }
         // Same 0..500 scale as Startup; stored per selected engine.
         String engineVolumeLabel = EngineConfig.engineName(snapshot.engineLayout) + ": Car Volume";
@@ -760,44 +767,186 @@ public final class MainActivity extends Activity {
         showDialog(dialog, panel, 760);
     }
 
-    private void showTurboDialog() {
-        EngineConfig.load(this);
-        final Dialog dialog = new Dialog(this);
-        EngineConfig.Snapshot snapshot = EngineConfig.snapshot();
-        boolean turboOk = EngineConfig.supportsTurbo(snapshot.engineLayout);
-        LinearLayout panel = dialogPanel("TURBO",
-                turboOk ? "Boost sound settings" : "Not available for " + EngineConfig.engineName(snapshot.engineLayout));
-
-        if (!turboOk) {
-            panel.addView(label("No turbo on F1 V10, Futuristic or Orbit EV.", 16, TEXT), matchWrap());
-            panel.addView(label("Switch to another engine to enable turbo and flutter.", 14, MUTED), matchWrap());
+    private void drawEngineInduction(LinearLayout row) {
+        row.removeAllViews();
+        int selected = EngineConfig.snapshot().inductionMode;
+        String[] names = {"NA", "Turbo", "Supercharger"};
+        for (int mode = 0; mode < names.length; mode++) {
+            final int value = mode;
+            Button button = optionButton(names[mode], mode == selected);
+            button.setSelected(mode == selected);
+            button.setPadding(16, 0, 16, 0);
+            if (mode == EngineConfig.NONE) {
+                button.setContentDescription("Naturally aspirated");
+                button.setTooltipText("Naturally aspirated");
+            }
+            button.setOnClickListener(v -> {
+                if (value == selected) return;
+                EngineConfig.setInduction(value);
+                EngineConfig.save(this);
+                drawEngineInduction(row);
+                updateStatus();
+            });
+            LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(
+                    mode == EngineConfig.SUPERCHARGER ? 202 : 122, 52);
+            cell.rightMargin = 8;
+            row.addView(button, cell);
         }
+        android.widget.ImageButton tune = new android.widget.ImageButton(this);
+        tune.setImageResource(android.R.drawable.ic_menu_manage);
+        tune.setImageTintList(android.content.res.ColorStateList.valueOf(TEXT));
+        tune.setBackground(round(PANEL_2, 6, PANEL_2));
+        tune.setContentDescription("Forced induction settings");
+        tune.setTooltipText("Forced induction settings");
+        tune.setOnClickListener(v -> showInductionDialog(() -> drawEngineInduction(row)));
+        row.addView(tune, new LinearLayout.LayoutParams(58, 52));
+    }
 
-        CheckBox turbo = check("Turbo", turboOk && snapshot.turbo);
-        turbo.setEnabled(turboOk);
-        turbo.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (!EngineConfig.supportsTurbo(EngineConfig.snapshot().engineLayout)) return;
-            EngineConfig.setTurboEnabled(isChecked);
+    private void showInductionDialog() {
+        showInductionDialog(null);
+    }
+
+    private void showInductionDialog(Runnable onClose) {
+        EngineConfig.load(this);
+        Dialog dialog = new Dialog(this);
+        if (onClose != null) dialog.setOnDismissListener(d -> onClose.run());
+        LinearLayout panel = dialogPanel("FORCED INDUCTION", "");
+        LinearLayout heading = (LinearLayout) panel.getChildAt(0);
+        EngineConfig.Snapshot current = EngineConfig.snapshot();
+        TextView engine = label(EngineConfig.engineName(current.engineLayout), 20, MUTED);
+        engine.setPadding(0, 0, 32, 0);
+        heading.addView(engine, 1);
+        if (!EngineConfig.supportsTurbo(current.engineLayout)) {
+            panel.addView(label("Forced induction is unavailable for this engine.", 20, MUTED));
+        } else {
+            LinearLayout body = new LinearLayout(this);
+            body.setOrientation(LinearLayout.VERTICAL);
+            body.setPadding(8, 18, 8, 0);
+            panel.addView(body, matchWrap());
+            drawInduction(body);
+            TextView saved = label("Saved per engine", 17, MUTED);
+            saved.setPadding(16, 12, 0, 0);
+            panel.addView(saved, matchWrap());
+        }
+        showDialog(dialog, panel, 1360);
+    }
+
+    private void inductionChoice(LinearLayout body, LinearLayout group, String name, boolean selected,
+                                 Runnable select, int height) {
+        Button button = optionButton(name, selected);
+        button.setTextSize(21);
+        button.setOnClickListener(v -> {
+            if (selected) return;
+            select.run();
             EngineConfig.save(this);
+            drawInduction(body);
+            updateStatus();
         });
-        panel.addView(turbo, matchWrap());
+        boolean horizontal = group.getOrientation() == LinearLayout.HORIZONTAL;
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(horizontal ? 0 : -1, height,
+                horizontal ? 1 : 0);
+        lp.setMargins(6, 5, 6, 5);
+        group.addView(button, lp);
+    }
 
-        CheckBox flutter = check("Flutter on lift-off", turboOk && snapshot.turboFlutter);
-        flutter.setEnabled(turboOk);
-        flutter.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (!EngineConfig.supportsTurbo(EngineConfig.snapshot().engineLayout)) return;
-            EngineConfig.setTurboFlutter(isChecked);
-            EngineConfig.save(this);
-        });
-        panel.addView(flutter, matchWrap());
+    private void drawInduction(LinearLayout body) {
+        body.removeAllViews();
+        EngineConfig.Snapshot s = EngineConfig.snapshot();
+        LinearLayout modes = new LinearLayout(this);
+        body.addView(modes, matchWrap());
+        String[] names = {"None", "Turbo", "Supercharger"};
+        for (int i=0; i<names.length; i++) {
+            final int mode = i;
+            inductionChoice(body, modes, names[i], s.inductionMode == mode,
+                    () -> EngineConfig.setInduction(mode), 74);
+        }
+        boolean sc = s.inductionMode == EngineConfig.SUPERCHARGER;
+        LinearLayout columns = new LinearLayout(this);
+        columns.setPadding(0, 24, 0, 8);
+        columns.setMinimumHeight(390);
+        body.addView(columns, matchWrap());
+        if (s.inductionMode == EngineConfig.NONE) {
+            TextView none = label("Naturally aspirated", 24, MUTED);
+            none.setGravity(Gravity.CENTER);
+            columns.addView(none, new LinearLayout.LayoutParams(-1,-1));
+            return;
+        }
+        LinearLayout styles = configColumn(sc ? "Supercharger style" : "Blowoff type");
+        LinearLayout tuning = configColumn("Tuning");
+        columns.addView(styles, new LinearLayout.LayoutParams(0,-2,42));
+        View line = new View(this);
+        line.setBackgroundColor(Color.rgb(58, 66, 76));
+        LinearLayout.LayoutParams divider = new LinearLayout.LayoutParams(1,-1);
+        divider.setMargins(28, 14, 28, 14);
+        columns.addView(line, divider);
+        columns.addView(tuning, new LinearLayout.LayoutParams(0,-2,56));
+        String[] options = sc ? new String[]{"Hellcat", "Classic Roots", "Street Blower"}
+                : new String[]{"Standard BOV", "Flutter", "Surge", "Snap"};
+        for (int i=0; i<options.length; i++) {
+            final int style = i;
+            inductionChoice(body, styles, options[i], (sc ? s.blowerStyle : s.blowoffStyle) == i,
+                    () -> {
+                        if (sc) EngineConfig.setBlower(style);
+                        else EngineConfig.setBlowoff(style);
+                    }, sc ? 82 : 59);
+        }
+        inductionSlider(tuning, sc ? "Whine volume" : "Turbo volume", sc ? s.whineVolume : s.turboVolume,
+                false, sc ? EngineConfig::setWhine : EngineConfig::setTurboVolume);
+        if (sc) {
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(label("Pulley ratio", 21, TEXT), new LinearLayout.LayoutParams(0,-2,1));
+            TextView value = label(ratioLabel(s.pulleyRatio), 22, TEXT);
+            value.setGravity(Gravity.CENTER);
+            for (int step : new int[]{-1,1}) {
+                Button adjust = actionButton(step < 0 ? "-" : "+");
+                adjust.setContentDescription(step < 0 ? "Decrease pulley ratio" : "Increase pulley ratio");
+                adjust.setOnClickListener(v -> {
+                    EngineConfig.setPulley(EngineConfig.snapshot().pulleyRatio + step * 5);
+                    value.setText(ratioLabel(EngineConfig.snapshot().pulleyRatio));
+                    EngineConfig.save(this);
+                });
+                row.addView(adjust, new LinearLayout.LayoutParams(106,64));
+                if (step < 0) row.addView(value, new LinearLayout.LayoutParams(164,64));
+            }
+            tuning.addView(row, new LinearLayout.LayoutParams(-1,80));
+        }
+        inductionSlider(tuning, "Peak boost", s.peakTenths, true, EngineConfig::setPeak);
+    }
 
-        SeekBar volume = addSlider(panel, "Turbo volume", snapshot.turboVolume, 0, 100);
-        volume.setEnabled(turboOk);
+    private String ratioLabel(int value) {
+        return String.format(Locale.US, "%.2f : 1", value / 100.0);
+    }
 
-        Button close = actionButton("Close");
-        close.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(close, centeredButtonParams());
-        showDialog(dialog, panel, 620);
+    private void inductionSlider(LinearLayout column, String name, int initial, boolean bar, IntValueListener apply) {
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(0, 10, 0, 0);
+        row.addView(label(name, 21, TEXT), new LinearLayout.LayoutParams(0,-2,1));
+        TextView number = label("", 22, ACCENT);
+        row.addView(number);
+        column.addView(row, matchWrap());
+        SeekBar seek = new SeekBar(this);
+        seek.setContentDescription(name);
+        seek.setThumbTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+        seek.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.rgb(86,218,244)));
+        int min = bar ? 1 : 0;
+        seek.setMax(bar ? 9 : 100);
+        seek.setProgress(initial-min);
+        SeekBar.OnSeekBarChangeListener listener = new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar slider, int progress, boolean user) {
+                int value = min+progress;
+                number.setText(bar ? String.format(Locale.US,"%.1f bar",value/10.0) : value+"%");
+                if (user) {
+                    apply.onValue(value);
+                    EngineConfig.save(MainActivity.this);
+                }
+            }
+            public void onStartTrackingTouch(SeekBar seek) {}
+            public void onStopTrackingTouch(SeekBar seek) {}
+        };
+        listener.onProgressChanged(seek, initial-min, false);
+        seek.setOnSeekBarChangeListener(listener);
+        column.addView(seek, new LinearLayout.LayoutParams(-1,58));
     }
 
     private void showAdvancedAudioDialog() {
@@ -1020,6 +1169,10 @@ public final class MainActivity extends Activity {
                         SignalState.setMasterVolume(actual / 100f);
                     }
                 }
+                if ("Whine volume".equals(name)) {
+                    EngineConfig.setWhine(actual);
+                    EngineConfig.save(MainActivity.this);
+                }
                 if ("Turbo volume".equals(name)) {
                     EngineConfig.setTurboVolume(actual);
                     EngineConfig.save(MainActivity.this);
@@ -1061,9 +1214,11 @@ public final class MainActivity extends Activity {
         startForegroundServiceCompat(intent);
     }
 
-    private void runTurboTest() {
-        EngineConfig.setTurboEnabled(true);
-        EngineConfig.save(this);
+    private void runInductionTest() {
+        if (EngineConfig.snapshot().inductionMode == EngineConfig.NONE) {
+            showInductionDialog();
+            return;
+        }
 
         mRunning = true;
         mManualMode = true;
@@ -1103,7 +1258,7 @@ public final class MainActivity extends Activity {
         if (mCurrentEngine != null) {
             mCurrentEngine.setText(EngineConfig.engineName(config.engineLayout));
             String aspiration = !EngineConfig.supportsTurbo(config.engineLayout) ? "No turbo"
-                    : config.turbo ? "Turbo" : "Naturally aspirated";
+                    : config.inductionMode == EngineConfig.SUPERCHARGER ? "Supercharged" : config.turbo ? "Turbo" : "Naturally aspirated";
             mEngineSummary.setText(config.maxRpm + " RPM limit  /  " + aspiration);
         }
         String mode = mRunning ? (mManualMode ? "Running - test" : "Running - car") : "Stopped";
@@ -1117,7 +1272,7 @@ public final class MainActivity extends Activity {
         int maxRpm = Math.max(3000, config.maxRpm);
         if (mCluster != null && mShowingGaugePage) {
             DriveSignal signal = SignalState.getSignal();
-            boolean showBoost = EngineConfig.supportsTurbo(config.engineLayout) && config.turbo;
+            boolean showBoost = EngineConfig.supportsTurbo(config.engineLayout) && config.inductionMode != EngineConfig.NONE;
             mCluster.setValues(rpm, maxRpm, signal.speedKmh, signal.throttle01,
                     displayGear(config), EngineConfig.engineName(config.engineLayout),
                     signal.driveMode < 0 ? (mManualMode ? "TEST" : "DRIVE MODE --") : SignalState.driveModeName(signal.driveMode),
