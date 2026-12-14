@@ -106,6 +106,8 @@ public final class ZorstSynthEngine {
         state.ready = signal.ready;
         state.volume = SignalState.getMasterVolume() * fadeStep / 8.0;
         state.overrunStyle = config.overrunStyle;
+        state.bovGain = config.bovVolume / 100.0;
+        state.liftSeconds = -1;
         // Regen telemetry is intermittent. One full lift starts a continuous window;
         // only a fresh pedal application can arm the next one.
         if (!signal.ready || stopping || config.overrunStyle == 0) {
@@ -118,8 +120,14 @@ public final class ZorstSynthEngine {
             if (liftArmed && state.rpm > 2000) liftTime = 0;
             liftArmed = false;
             if (liftTime >= 0 && liftTime < 2.5 && state.rpm > 1500) {
-                state.overrun = true;
-                state.overrunTime = liftTime;
+                // Only parked free-revs need synthetic fuel cut. On the road the
+                // powertrain owns fuel cut; lift timing only adds exhaust pulses.
+                if (signal.gear == 1 || signal.gear == 3 || (signal.gear < 0 && signal.speedKmh < 1.5f)) {
+                    state.overrun = true;
+                    state.overrunTime = liftTime;
+                } else {
+                    state.liftSeconds = liftTime;
+                }
                 liftTime += EngineRenderer.BLOCK / (double) EngineRenderer.RATE;
             } else liftTime = -1;
         }

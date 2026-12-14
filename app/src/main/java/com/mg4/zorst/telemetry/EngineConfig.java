@@ -77,6 +77,7 @@ public final class EngineConfig {
     public static final class InductionSettings {
         private final int slot;
         public int inductionMode, blowoffStyle, blowerStyle, pulleyRatio, whineVolume, turboVolume;
+        public int bovVolume = 200;
         private int turboPeak, blowerPeak;
 
         private InductionSettings(int slot) {
@@ -103,6 +104,7 @@ public final class EngineConfig {
             blowerStyle = clampPercent(p.getInt(pref("blower"), 0), 0, 2);
             pulleyRatio = clampPercent(p.getInt(pref("pulley"), DEFAULT_RATIOS[blowerStyle]), 100, 350);
             whineVolume = clampPercent(p.getInt(pref("whine"), 65), 0, 100);
+            bovVolume = clampPercent(p.getInt(pref("bov_volume"), 200), 0, 300);
             turboVolume = clampPercent(p.getInt(pref("turbo_gain"), sTurboVolume), 0, 100);
             turboPeak = clampPercent(p.getInt(pref("turbo_peak"), p.contains("turbo_psi") ?
                     Math.round(sMaxBoostPsi / 1.45f) : 10), 1, 10);
@@ -112,6 +114,7 @@ public final class EngineConfig {
         private void save(SharedPreferences.Editor e) {
             e.putInt(pref("induction"), inductionMode).putInt(pref("blowoff"), blowoffStyle)
                     .putInt(pref("blower"), blowerStyle).putInt(pref("pulley"), pulleyRatio)
+                    .putInt(pref("bov_volume"), bovVolume)
                     .putInt(pref("whine"), whineVolume).putInt(pref("turbo_gain"), turboVolume)
                     .putInt(pref("turbo_peak"), turboPeak).putInt(pref("blower_peak"), blowerPeak);
         }
@@ -143,6 +146,7 @@ public final class EngineConfig {
         copy.pulleyRatio = source.pulleyRatio;
         copy.whineVolume = source.whineVolume;
         copy.turboVolume = source.turboVolume;
+        copy.bovVolume = source.bovVolume;
         copy.turboPeak = source.turboPeak;
         copy.blowerPeak = source.blowerPeak;
         return copy;
@@ -691,7 +695,7 @@ public final class EngineConfig {
         public final boolean turbo;
         public final int turboType;
         public final boolean turboFlutter;
-        public final int turboVolume;
+        public final int turboVolume, bovVolume;
         public final int maxBoostPsi;
         public final int synthMode;
         public final int pitchAdjust;
@@ -750,6 +754,7 @@ public final class EngineConfig {
             this.turboType = turboType;
             this.turboFlutter = turboFlutter;
             this.turboVolume = turboVolume;
+            this.bovVolume = tune.bovVolume;
             this.maxBoostPsi = maxBoostPsi;
             this.synthMode = synthMode;
             this.pitchAdjust = pitchAdjust;

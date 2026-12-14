@@ -29,7 +29,11 @@ final class RootsVoice {
         ratio += (targetRatio-ratio)*.001;
         rpm+=(speed-rpm)*.0025;
         load+=(pedal-load)*(pedal>load?.00058:.00086);
-        double r=rpm/6500, n=noise();
+        // Keep the shaft harmonics at take-off; open up the noisy port and
+        // gear-mesh components progressively with rotor speed and load.
+        double opening=min(1,max(0,(rpm-1050)/3200))*min(1,load/.55);
+        double texture=.09+.86*opening*opening*(3-2*opening);
+        double r=rpm/6500, n=noise()*texture;
         warp+=.004*(n-warp);
         grain+=.12*(n-grain);
         shaft+=2*PI*ratio*rpm/(60*R)*(1+.044*warp);
@@ -47,7 +51,7 @@ final class RootsVoice {
         }
         boolean classic=type==1;
         if((frame&31)==1)rotor.bandpass(f,classic?12:8,R);
-        double z=noise();
+        double z=noise()*texture;
         swirl+=.013*(z-swirl);
         fluct+=.002*(n-fluct);
         double angle=p+.82*swirl+.55*fluct;
@@ -63,8 +67,8 @@ final class RootsVoice {
         double resonance=rotor.process(z)*sqrt(850/max(180,f));
         double valve=classic?1.26+.31*(1-load):1.12+.25*(1-load);
         double natural=classic?
-             .88*(flow-knock)+1.08*caseSound+.68*breath+2.05*resonance+1.4*w+.14*h:
-             .32*(flow-knock)+.44*caseSound+.85*breath+1.45*resonance+2.05*w+.35*h;
+             .88*(flow-knock)+(.30+.78*texture)*caseSound+.68*breath+2.05*resonance+1.4*w+.14*h:
+             .32*(flow-knock)+(.14+.30*texture)*caseSound+.85*breath+1.45*resonance+2.05*w+.35*h;
         return amp*valve*(classic?.55:.365)*inlet.process(natural)*(1+.75*fluct);
     }
 }
