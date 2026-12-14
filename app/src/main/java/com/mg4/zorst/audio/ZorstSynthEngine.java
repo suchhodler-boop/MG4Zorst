@@ -1,6 +1,7 @@
 package com.mg4.zorst.audio;
 
 import com.mg4.zorst.audio.engine.EngineRenderer;
+import com.mg4.zorst.audio.engine.EngineSequence;
 import com.mg4.zorst.audio.engine.EnginePowertrain;
 import com.mg4.zorst.telemetry.DriveSignal;
 import com.mg4.zorst.telemetry.EngineConfig;
@@ -14,6 +15,11 @@ public final class ZorstSynthEngine {
     private volatile boolean physicsRunning;
     private Thread physicsThread;
     private long offlineClock = 1_000_000_000L;
+    private EngineSequence sequence;
+    private boolean stopping;
+
+    void setSequence(EngineSequence sequence) { this.sequence = sequence; }
+    void setStopping(boolean stopping) { this.stopping = stopping; }
 
     public ZorstSynthEngine(int sampleRate) {
         if (sampleRate != EngineRenderer.RATE) throw new IllegalArgumentException("Engine requires 44100 Hz");
@@ -21,6 +27,7 @@ public final class ZorstSynthEngine {
 
     public int render(short[] output, int frames) {
         int written = renderer.render(output, frames);
+        if (sequence != null) sequence.mix(output, frames);
         SignalState.setAudioBoost((float) renderer.boost());
         return written;
     }
@@ -79,6 +86,7 @@ public final class ZorstSynthEngine {
         }
         state.profile = EngineConfig.engineProfileName(config.engineLayout);
         powertrain.copyTo(state);
+        state.maxRpm = config.maxRpm;
         state.ready = signal.ready;
         state.volume = SignalState.getMasterVolume();
         // F1 / Futuristic have no turbo path; snapshot.turbo is already forced off for them.
@@ -96,6 +104,8 @@ public final class ZorstSynthEngine {
             state.rpm = 3000 + n * 15500;
             state.shiftRpm = 3000 + sn * 15500;
         }
+        if (sequence != null) sequence.prepare(state,
+                signal.speedKmh > 0 || signal.throttle01 > .015f || !config.startSounds, stopping);
         // Cluster/debug must show the RPM the synth hears (acoustic), not pre-remap gearbox RPM.
         SignalState.setAudioDebugValues((float) state.rpm, powertrain.gear());
         if (++debugBlocks >= 16) {

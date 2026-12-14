@@ -10,7 +10,7 @@ public final class EngineRenderer implements SoundSource {
     public interface BlockSource { void prepare(State state); }
     public static final class State {
         public String profile = "r4";
-        public double rpm = 750, load = 0.12, pedal, volume = 2;
+        public double rpm = 750, maxRpm = 9000, load = 0.12, pedal, volume = 2;
         public double chargerVolume = 0.6, overrunTime;
         public int charger;
         public boolean ready = true, overrun, limiter, lumpyCam, lumpyIdle;
@@ -22,7 +22,7 @@ public final class EngineRenderer implements SoundSource {
     private final EngineSynth synth;
     private final F1EngineSynth f1Synth;
     private final ElectricSwellVoice swell = new ElectricSwellVoice();
-    private final SciFiFieldVoice sciFi = new SciFiFieldVoice();
+    private final OrbitVoice orbit = new OrbitVoice();
     private final ShiftSoundVoice shifts = new ShiftSoundVoice();
     private final byte[] block = new byte[BLOCK * 4];
     private final short[] swellBlock = new short[BLOCK * 2];
@@ -50,15 +50,10 @@ public final class EngineRenderer implements SoundSource {
                     // Same 0..5 master as combustion/F1 — previous /2 clamp froze loudness at volume 2.
                     swell.render(swellBlock, BLOCK, effort, bounded(state.volume, 0, 5), state.ready);
                 } else if ("futuristicb".equals(profileId)) {
-                    activeVoice = "scifi";
-                    // Direct-drive road curve barely moves RPM with pedal, so also let
-                    // pedal raise pitch — BMW promo is an acceleration gesture, not RPM-locked.
-                    double rpmSpin = clamp((state.rpm - 850) / 6200, 0, 1);
-                    double pedal = clamp(state.pedal, 0, 1);
-                    double load = clamp(state.load, 0, 1);
-                    double spin = clamp(Math.max(rpmSpin, pedal * 0.92), 0, 1);
-                    double drive = clamp(Math.max(pedal, Math.max(load * 0.85, rpmSpin * 0.55)), 0, 1);
-                    sciFi.render(swellBlock, BLOCK, spin, drive, bounded(state.volume, 0, 5), state.ready);
+                    activeVoice = "orbit";
+                    double spin = clamp((state.rpm - 850) / Math.max(500, state.maxRpm - 850), 0, 1);
+                    orbit.render(swellBlock, BLOCK, spin, clamp(state.pedal, 0, 1),
+                            bounded(state.volume, 0, 5), state.ready);
                 } else if ("f1v10".equals(profileId)) {
                     activeVoice = "f1";
                     f1Synth.profile = EngineProfile.get("f1v10");
@@ -86,7 +81,7 @@ public final class EngineRenderer implements SoundSource {
                 position = 0;
             }
             shifts.nextFrame();
-            if ("swell".equals(activeVoice) || "scifi".equals(activeVoice)) {
+            if ("swell".equals(activeVoice) || "orbit".equals(activeVoice)) {
                 int at = position++ * 2;
                 output[frame * 2] = shifts.mix(swellBlock[at]);
                 output[frame * 2 + 1] = shifts.mix(swellBlock[at + 1]);
