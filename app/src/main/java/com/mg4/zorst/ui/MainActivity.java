@@ -82,6 +82,17 @@ public final class MainActivity extends Activity {
     private UpdateInfo mPendingUpdate;
     private boolean mUpdatePromptShowing;
     private boolean mShowingGaugePage;
+    private LinearLayout mGaugeControls;
+    private final Runnable mHideGaugeControls = () -> mGaugeControls.animate().alpha(0f)
+            .setDuration(260).withEndAction(() -> mGaugeControls.setVisibility(View.INVISIBLE)).start();
+
+    private void revealGaugeControls() {
+        mHandler.removeCallbacks(mHideGaugeControls);
+        mGaugeControls.animate().cancel();
+        mGaugeControls.setVisibility(View.VISIBLE);
+        mGaugeControls.animate().alpha(1f).setDuration(160).start();
+        mHandler.postDelayed(mHideGaugeControls, 5000);
+    }
     private float mTouchDownX;
     private float mTouchDownY;
     private int mDiagnosticTaps;
@@ -104,6 +115,9 @@ public final class MainActivity extends Activity {
         DiagnosticLogger.configure(this, config.loggingEnabled, config.verboseLogging);
         DiagnosticLogger.log("ui", "main created version=" + currentVersion());
         setContentView(buildShell());
+        if (getSharedPreferences("dashboard", MODE_PRIVATE).getBoolean("openOnLaunch", false)) {
+            showGaugePage(true);
+        }
         applyFullscreen();
         mHandler.postDelayed(() -> checkForUpdates(false), 900);
     }
@@ -114,11 +128,13 @@ public final class MainActivity extends Activity {
         EngineConfig.load(this);
         mHandler.removeCallbacks(mStatusTick);
         mHandler.post(mStatusTick);
+        if (mShowingGaugePage) revealGaugeControls();
     }
 
     @Override
     protected void onPause() {
         mHandler.removeCallbacks(mStatusTick);
+        mHandler.removeCallbacks(mHideGaugeControls);
         super.onPause();
     }
 
@@ -127,6 +143,7 @@ public final class MainActivity extends Activity {
         if (event.getAction() == MotionEvent.ACTION_DOWN) {
             mTouchDownX = event.getX();
             mTouchDownY = event.getY();
+            if (mShowingGaugePage) mHandler.removeCallbacks(mHideGaugeControls);
         } else if (event.getAction() == MotionEvent.ACTION_UP) {
             float deltaX = event.getX() - mTouchDownX;
             float deltaY = event.getY() - mTouchDownY;
@@ -140,7 +157,11 @@ public final class MainActivity extends Activity {
                 }
             }
         }
-        return super.dispatchTouchEvent(event);
+        // Dispatch first so tapping a hidden button's position only reveals the controls.
+        boolean handled = super.dispatchTouchEvent(event);
+        if (mShowingGaugePage && (event.getAction() == MotionEvent.ACTION_UP
+                || event.getAction() == MotionEvent.ACTION_CANCEL)) revealGaugeControls();
+        return handled;
     }
 
     private FrameLayout buildShell() {
@@ -287,26 +308,44 @@ public final class MainActivity extends Activity {
         mCluster = new GaugeClusterView(this);
         int style = getSharedPreferences("dashboard", MODE_PRIVATE).getInt("style", 0);
         mCluster.setStyle(style);
-        Button classic = optionButton("Classic", style == 0);
-        Button digital = optionButton("Digital", style == 1);
-        classic.setOnClickListener(v -> selectDashboardStyle(0, classic, digital));
-        digital.setOnClickListener(v -> selectDashboardStyle(1, classic, digital));
-        toolbar.addView(classic, new LinearLayout.LayoutParams(180, 52));
-        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(180, 52);
-        gap.leftMargin = 12;
-        toolbar.addView(digital, gap);
+        android.content.SharedPreferences dashboard = getSharedPreferences("dashboard", MODE_PRIVATE);
+        boolean mph = dashboard.getBoolean("mph", false);
+        mCluster.setMph(mph);
+        Button units = optionButton(mph ? "mph" : "km/h", false);
+        units.setOnClickListener(v -> {
+            boolean next = !dashboard.getBoolean("mph", false);
+            dashboard.edit().putBoolean("mph", next).apply();
+            units.setText(next ? "mph" : "km/h");
+            mCluster.setMph(next);
+        });
+        LinearLayout.LayoutParams unitSize = new LinearLayout.LayoutParams(144, 52);
+        unitSize.rightMargin = 24;
+        mGaugeControls = new LinearLayout(this);
+        mGaugeControls.addView(units, unitSize);
+        String[] styles = {"Classic", "Digital", "Futuristic"};
+        Button[] choices = new Button[styles.length];
+        for (int i = 0; i < styles.length; i++) {
+            final int choice = i;
+            choices[i] = optionButton(styles[i], mCluster.getStyle() == i);
+            choices[i].setOnClickListener(v -> selectDashboardStyle(choice, choices));
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(180, 52);
+            size.leftMargin = i == 0 ? 0 : 12;
+            mGaugeControls.addView(choices[i], size);
+        }
+        toolbar.addView(mGaugeControls, new LinearLayout.LayoutParams(-2, 52));
         root.addView(toolbar, new LinearLayout.LayoutParams(-1, 64));
         root.addView(mCluster, new LinearLayout.LayoutParams(-1, 0, 1));
         return root;
     }
 
-    private void selectDashboardStyle(int style, Button classic, Button digital) {
+    private void selectDashboardStyle(int style, Button[] choices) {
+        if (style != mCluster.getStyle()) mCluster.startSequence();
         mCluster.setStyle(style);
         getSharedPreferences("dashboard", MODE_PRIVATE).edit().putInt("style", style).apply();
-        classic.setBackground(round(style == 0 ? ACCENT : PANEL_2, 8, PANEL_2));
-        digital.setBackground(round(style == 1 ? ACCENT : PANEL_2, 8, PANEL_2));
-        classic.setTextColor(style == 0 ? BG : TEXT);
-        digital.setTextColor(style == 1 ? BG : TEXT);
+        for (int i = 0; i < choices.length; i++) {
+            choices[i].setBackground(round(style == i ? ACCENT : PANEL_2, 8, PANEL_2));
+            choices[i].setTextColor(style == i ? BG : TEXT);
+        }
     }
 
     private boolean audioDiagnosticsEnabled() {
@@ -371,6 +410,17 @@ public final class MainActivity extends Activity {
         CheckBox autoDrive = check("Auto start drive", config.autoStartDrive);
         automation.addView(autoOn, matchWrap());
         automation.addView(autoDrive, matchWrap());
+        android.content.SharedPreferences dashboard = getSharedPreferences("dashboard", MODE_PRIVATE);
+        CheckBox instruments = check("Open instruments on launch", dashboard.getBoolean("openOnLaunch", false));
+        instruments.setOnCheckedChangeListener((v, checked) ->
+                dashboard.edit().putBoolean("openOnLaunch", checked).apply());
+        automation.addView(instruments, matchWrap());
+        CheckBox sounds = check("Startup & shutdown sounds", config.startSounds);
+        sounds.setOnCheckedChangeListener((v, checked) -> {
+            EngineConfig.setStartSounds(checked);
+            EngineConfig.save(this);
+        });
+        automation.addView(sounds, matchWrap());
 
         CompoundButton.OnCheckedChangeListener listener = (buttonView, isChecked) -> {
             EngineConfig.setAutoStart(autoOn.isChecked(), autoDrive.isChecked());
@@ -527,6 +577,7 @@ public final class MainActivity extends Activity {
         }
 
         Intent stop = new Intent(this, ZorstService.class);
+        stop.putExtra("immediate", true);
         stop.setAction(ZorstService.ACTION_STOP);
         startService(stop);
 
@@ -615,7 +666,7 @@ public final class MainActivity extends Activity {
             character.addView(idle, matchWrap());
         } else {
             String voiceLabel = snapshot.engineLayout == EngineConfig.ENGINE_FUTURISTIC_B
-                    ? "Futuristic 2" : "Electric swell voice";
+                    ? "Orbit EV (futuristic)" : "Electric swell voice";
             character.addView(label(voiceLabel, 16, TEXT), matchWrap());
             character.addView(label("Cam / idle character N/A", 14, MUTED), matchWrap());
         }
@@ -718,7 +769,7 @@ public final class MainActivity extends Activity {
                 turboOk ? "Boost sound settings" : "Not available for " + EngineConfig.engineName(snapshot.engineLayout));
 
         if (!turboOk) {
-            panel.addView(label("No turbo on F1 V10 or Futuristic engines.", 16, TEXT), matchWrap());
+            panel.addView(label("No turbo on F1 V10, Futuristic or Orbit EV.", 16, TEXT), matchWrap());
             panel.addView(label("Switch to another engine to enable turbo and flutter.", 14, MUTED), matchWrap());
         }
 
@@ -902,7 +953,7 @@ public final class MainActivity extends Activity {
         Button stop = actionButton("Stop test");
         stop.setOnClickListener(v -> {
             mRunning = false; mManualMode = false;
-            startService(new Intent(this, ZorstService.class).setAction(ZorstService.ACTION_STOP));
+            startService(new Intent(this, ZorstService.class).setAction(ZorstService.ACTION_STOP).putExtra("immediate", true));
             SignalState.setMasterVolume(EngineConfig.snapshot().carVolume);
             updateStatus();
         });
@@ -1091,6 +1142,8 @@ public final class MainActivity extends Activity {
 
     private void showGaugePage(boolean show) {
         mShowingGaugePage = show;
+        if (show) revealGaugeControls();
+        else mHandler.removeCallbacks(mHideGaugeControls);
         applyFullscreen();
         if (mMainPage != null) {
             mMainPage.setVisibility(show ? View.GONE : View.VISIBLE);
@@ -1099,6 +1152,7 @@ public final class MainActivity extends Activity {
             mGaugePage.setVisibility(show ? View.VISIBLE : View.GONE);
         }
         updateStatus();
+        if (show) mCluster.startSequence();
     }
 
     private void applyFullscreen() {

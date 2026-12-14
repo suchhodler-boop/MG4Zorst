@@ -11,7 +11,17 @@ import android.view.View;
 
 /** Instrument canvas, composed in a fixed 1920 x 640 design space. */
 public final class GaugeClusterView extends View {
-    public static final int CLASSIC = 0, DIGITAL = 1;
+    public static final int CLASSIC = 0, DIGITAL = 1, FUTURISTIC = 2;
+    private final VectorIce ice = new VectorIce();
+    private long introStart;
+    private float intro = 1, sweep, road, shownPedal;
+
+    public void startSequence() {
+        lastFrame = 0;
+        introStart = speed == 0 && android.animation.ValueAnimator.areAnimatorsEnabled()
+                ? System.nanoTime() : 0;
+        invalidate();
+    }
     private static final int WHITE = Color.rgb(237,243,245), MUTED = Color.rgb(143,158,166);
     private static final int LINE = Color.rgb(52,64,71), BLUE = Color.rgb(95,207,237);
     private static final int GREEN = Color.rgb(86,220,170), RED = Color.rgb(255,91,88);
@@ -24,11 +34,19 @@ public final class GaugeClusterView extends View {
     private int style, maximum = 8000;
     private float rpm, speed, shownRpm, shownSpeed, pedal, boost, shownBoost;
     private boolean showBoost;
+    private boolean mph;
+
+    public void setMph(boolean value) {
+        mph = value;
+        invalidate();
+    }
+
+    private float displaySpeed(float kmh) { return mph ? kmh / 1.609344f : kmh; }
     private String gear = "P", engine = "Inline 4 Hot Hatch", mode = "NORMAL";
     private long lastFrame;
 
     public GaugeClusterView(Context context) { super(context); setLayerType(View.LAYER_TYPE_HARDWARE, null); }
-    public void setStyle(int value) { style = value == DIGITAL ? DIGITAL : CLASSIC; invalidate(); }
+    public void setStyle(int value) { style = value == DIGITAL || value == FUTURISTIC ? value : CLASSIC; invalidate(); }
     public int getStyle() { return style; }
 
     public void setValues(float rpm, int maximum, float speed, float pedal, String gear, String engine, String mode) {
@@ -42,7 +60,8 @@ public final class GaugeClusterView extends View {
         this.gear = gear; this.engine = engine; this.mode = mode.toUpperCase(java.util.Locale.US);
         this.showBoost = showBoost;
         this.boost = Math.min(1f, finite(boostBar));
-        String desc = "Speed " + Math.round(this.speed) + " kilometres per hour, "
+        String desc = "Speed " + Math.round(displaySpeed(this.speed))
+                + (mph ? " miles per hour, " : " kilometres per hour, ")
                 + Math.round(this.rpm) + " RPM, gear " + gear;
         if (showBoost) desc += ", boost " + String.format(java.util.Locale.US, "%.2f", this.boost) + " bar";
         setContentDescription(desc);
@@ -53,32 +72,54 @@ public final class GaugeClusterView extends View {
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         long now = System.nanoTime();
-        float dt = lastFrame == 0 ? 1 : Math.min(0.1f,(now-lastFrame)/1e9f);
+        boolean reset = lastFrame == 0 || now-lastFrame > 300000000L;
+        float dt = reset ? 0 : Math.min(0.1f,(now-lastFrame)/1e9f);
         lastFrame = now;
-        float k = 1 - (float)Math.exp(-dt/0.065f);
+        if (speed > 0 && introStart != 0) {
+            introStart = 0;
+            reset = true;
+        }
+        intro = introStart == 0 ? 1 : Math.min(1,(now-introStart)/1.2e9f);
+        if (intro == 1) introStart = 0;
+        sweep = intro == 1 ? 0 : .5f - .5f*(float)Math.cos(2*Math.PI*intro);
+        float k = reset ? 1 : 1 - (float)Math.exp(-dt/.085f);
         shownRpm += (rpm-shownRpm)*k; shownSpeed += (speed-shownSpeed)*k;
         shownBoost += (boost-shownBoost)*k;
+        shownPedal += (pedal-shownPedal)*k;
+        if (style == FUTURISTIC && speed > 0) road = (road + dt*Math.min(5,speed/48)) % 2;
         canvas.drawColor(Color.rgb(8,12,15));
         float scale = Math.min(getWidth()/1920f, getHeight()/640f);
         canvas.save();
         canvas.translate((getWidth()-1920*scale)/2,(getHeight()-640*scale)/2);
         canvas.scale(scale,scale);
-        if (style == CLASSIC) classic(canvas); else digital(canvas);
+        if (style == FUTURISTIC) {
+            ice.draw(canvas, intro, road, Math.round(displaySpeed(speed)), mph, shownRpm, maximum,
+                    shownPedal, showBoost, shownBoost, gear, engine, mode);
+        } else if (style == CLASSIC) classic(canvas); else digital(canvas);
+        float warning = Math.min(1, (shownRpm / maximum - .86f) / .12f);
+        if (warning > 0) {
+            for (int i=0; i<6; i++) {
+                fill(Color.argb((int)(warning*(6-i)*6),255,48,52));
+                canvas.drawRect(0,0,1920,3+i*3,paint);
+            }
+        }
         canvas.restore();
-        if (Math.abs(rpm-shownRpm)>1 || Math.abs(speed-shownSpeed)>0.1f
+        if (intro < 1 || (style == FUTURISTIC && (speed > 0 || Math.abs(pedal-shownPedal)>.002f))
+                || Math.abs(rpm-shownRpm)>1 || Math.abs(speed-shownSpeed)>0.1f
                 || (showBoost && Math.abs(boost-shownBoost)>0.002f)) {
             postInvalidateOnAnimation();
         }
     }
 
     private void classic(Canvas c) {
-        dial(c,450,310,280,shownSpeed,240,false);
-        dial(c,1470,310,280,shownRpm,maximum,true);
+        float limit = mph ? 160 : 240;
+        dial(c,450,310,280,displaySpeed(shownSpeed)+sweep*limit,limit,false);
+        dial(c,1470,310,280,shownRpm+(maximum-shownRpm)*sweep,maximum,true);
         text(c,"SPEED",450,213,19,MUTED,normal);
         text(c,"ENGINE SPEED",1470,213,19,MUTED,normal);
-        text(c,Integer.toString(Math.round(speed)),450,446,62,WHITE,digits);
-        text(c,"km/h",450,477,20,MUTED,normal);
-        text(c,Integer.toString(Math.round(rpm/10)*10),1470,446,62,WHITE,digits);
+        text(c,Integer.toString(Math.round(displaySpeed(speed))),450,446,62,WHITE,digits);
+        text(c,mph ? "mph" : "km/h",450,477,20,MUTED,normal);
+        text(c,Integer.toString(Math.round(shownRpm/10)*10),1470,446,62,WHITE,digits);
         text(c,"RPM",1470,477,20,MUTED,normal);
         text(c,engine.toUpperCase(java.util.Locale.US),960,142,25,WHITE,medium);
         line(c,834,165,1086,165,LINE,1);
@@ -121,8 +162,7 @@ public final class GaugeClusterView extends View {
                 text(c, label, x + (float) Math.cos(a) * tr, y + (float) Math.sin(a) * tr + 8, 18, color, medium);
             }
         }
-        text(c,"BOOST",x,y-6,15,MUTED,normal);
-        text(c,"BAR",x,y+22,16,MUTED,normal);
+        text(c,"BOOST",x,y+62,16,MUTED,medium);
         float a = (float) Math.toRadians(135 + 270 * fraction);
         float nx = (float) Math.cos(a), ny = (float) Math.sin(a);
         path.reset();
@@ -144,7 +184,7 @@ public final class GaugeClusterView extends View {
         if(tach) arc(c,x,y,r-20,135+270*.86f,270*.14f,RED,9);
         float fraction=Math.min(1,value/limit);
         arc(c,x,y,r-20,135,270*fraction,tach&&fraction>=.86f?RED:BLUE,9);
-        int steps=tach?Math.round(limit/250):48;
+        int steps=tach?Math.round(limit/250):Math.round(limit/5);
         for(int i=0;i<=steps;i++) {
             float f=i/(float)steps;
             boolean major=i%(tach?4:4)==0;
@@ -172,7 +212,7 @@ public final class GaugeClusterView extends View {
 
     private void digital(Canvas c) {
         textLeft(c,"ENGINE RPM",132,58,20,MUTED,normal);
-        textLeft(c,Integer.toString(Math.round(rpm/10)*10),132,111,46,WHITE,digits);
+        textLeft(c,Integer.toString(Math.round(shownRpm/10)*10),132,111,46,WHITE,digits);
         text(c,"GEAR",1740,57,20,MUTED,normal);
         text(c,gear,1740,151,92,WHITE,digits);
         line(c,1634,35,1634,167,LINE,2);
@@ -180,7 +220,7 @@ public final class GaugeClusterView extends View {
         for(int i=0;i<48;i++) {
             float f=(i+1)/48f;
             int color=f>=.86f?RED:f>.70f?Color.rgb(239,196,104):BLUE;
-            if(f>shownRpm/maximum)color=f>=.86f?Color.rgb(79,35,36):Color.rgb(29,43,50);
+            if(f>Math.max(sweep,shownRpm/maximum))color=f>=.86f?Color.rgb(79,35,36):Color.rgb(29,43,50);
             float x=left+i*part,h=40+i*.75f;
             fill(color);path.reset();path.moveTo(x,139);path.lineTo(x+part-5,139);
             path.lineTo(x+part+6,139-h);path.lineTo(x+11,139-h);path.close();c.drawPath(path,paint);
@@ -210,8 +250,8 @@ public final class GaugeClusterView extends View {
             throttleBarY = 392;
             speedY = 460;
         }
-        text(c,Integer.toString(Math.round(speed)),960,speedY,236,WHITE,digits);
-        text(c,"km/h",960,speedY+47,30,MUTED,normal);
+        text(c,Integer.toString(Math.round(displaySpeed(speed))),960,speedY,236,WHITE,digits);
+        text(c,mph ? "mph" : "km/h",960,speedY+47,30,MUTED,normal);
         textLeft(c,engine.toUpperCase(java.util.Locale.US),132,engineY,25,WHITE,medium);
         textLeft(c,mode,132,modeY,21,GREEN,medium);
         textLeft(c,"THROTTLE",1500,throttleLabelY,19,MUTED,normal);

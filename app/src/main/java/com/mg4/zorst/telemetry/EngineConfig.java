@@ -32,7 +32,7 @@ public final class EngineConfig {
     private static final String[] ENGINE_NAMES = {
             "Inline 3", "I4 Hot Hatch", "Flat 4", "Inline 6", "V8 Flat", "V8 Cross",
             "V10", "V12", "Mazda 13B", "Volvo I5", "V6", "Turbo 4", "F1 V10", "Futuristic",
-            "Diesel I6", "Flat 6", "TT V8", "Futuristic 2"
+            "Diesel I6", "Flat 6", "TT V8", "Orbit EV"
     };
     public static final int TURBO_HAIR_DRYER = 0;
     public static final int TURBO_REALISTIC = 1;
@@ -84,6 +84,7 @@ public final class EngineConfig {
     private static final float[][] sShiftSpeeds = new float[7][6];
     private static boolean sAutoStartOn = false;
     private static boolean sAutoStartDrive = false;
+    private static boolean sStartSounds;
     private static final float[] sEngineVolume = new float[ENGINE_COUNT];
     private static boolean sLoggingEnabled = false;
     private static boolean sVerboseLogging = false;
@@ -145,6 +146,7 @@ public final class EngineConfig {
             sEarlyShiftRangePercent = clampPercent(p.getInt("early_shift_range_percent", 70), 35, 100);
             sAutoStartOn = p.getBoolean("auto_start_on", false);
             sAutoStartDrive = p.getBoolean("auto_start_drive", false);
+            sStartSounds = p.getBoolean("start_stop_sounds", false);
             float legacyVolume = Math.max(0, Math.min(5,
                     p.getFloat("synth_volume", p.getFloat("car_volume", 0.65f) == 0 ? 0 : 2f)));
             for (int i = 0; i < ENGINE_COUNT; i++) {
@@ -204,6 +206,7 @@ public final class EngineConfig {
             e.putInt("early_shift_range_percent", sEarlyShiftRangePercent);
             e.putBoolean("auto_start_on", sAutoStartOn);
             e.putBoolean("auto_start_drive", sAutoStartDrive);
+            e.putBoolean("start_stop_sounds", sStartSounds);
             float currentVolume = sEngineVolume[clampEngineLayout(sEngineLayout)];
             e.putFloat("car_volume", currentVolume);
             e.putFloat("synth_volume", currentVolume);
@@ -419,6 +422,10 @@ public final class EngineConfig {
         }
     }
 
+    public static void setStartSounds(boolean enabled) {
+        synchronized (LOCK) { sStartSounds = enabled; }
+    }
+
     public static void setAutoStart(boolean autoStartOn, boolean autoStartDrive) {
         synchronized (LOCK) {
             sAutoStartOn = autoStartOn;
@@ -472,6 +479,7 @@ public final class EngineConfig {
         public final float[] shiftSpeeds;
         public final boolean autoStartOn;
         public final boolean autoStartDrive;
+        public final boolean startSounds;
         public final float carVolume;
         public final boolean loggingEnabled;
         public final boolean verboseLogging;
@@ -514,6 +522,7 @@ public final class EngineConfig {
             this.shiftSpeeds = shiftSpeeds;
             this.autoStartOn = autoStartOn;
             this.autoStartDrive = autoStartDrive;
+            this.startSounds = sStartSounds;
             this.carVolume = carVolume;
             this.loggingEnabled = loggingEnabled;
             this.verboseLogging = verboseLogging;

@@ -42,6 +42,33 @@ public final class ZorstService extends Service {
     private final Mg4SignalProvider mSignalProvider = new Mg4SignalProvider();
     private boolean mManualMode = false;
     private boolean mScreenOff = false;
+    private boolean mStopping;
+    private int mStopServiceId;
+    private final Runnable mFinishStop = () -> {
+        mStopping = false;
+        mPlayer.stop();
+        if (mStopServiceId != 0) {
+            stopForeground(true);
+            stopSelfResult(mStopServiceId);
+            mStopServiceId = 0;
+        }
+    };
+
+    private void fadeStop(int serviceId) {
+        mStopServiceId = serviceId;
+        if (mStopping) return;
+        mStopping = true;
+        mPlayer.setStopping(true);
+        // Includes the 620 ms EV release plus the cold-start audio queue.
+        mHandler.postDelayed(mFinishStop, 820);
+    }
+
+    private void cancelFade() {
+        mHandler.removeCallbacks(mFinishStop);
+        mStopping = false;
+        mStopServiceId = 0;
+        mPlayer.setStopping(false);
+    }
     private long mLastVerboseLogMs = 0L;
     private final Runnable mPollRunnable = new Runnable() {
         @Override
@@ -95,12 +122,20 @@ public final class ZorstService extends Service {
         String action = intent != null ? intent.getAction() : ACTION_START;
         if (ACTION_STOP.equals(action)) {
             DiagnosticLogger.log("service", "stop requested");
+            mHandler.removeCallbacks(mPollRunnable);
+            if (mPlayer.isRunning() && EngineConfig.snapshot().startSounds
+                    && !intent.getBooleanExtra("immediate", false)) {
+                fadeStop(startId);
+                return START_NOT_STICKY;
+            }
+            cancelFade();
             mPlayer.stop();
             stopForeground(true);
             stopSelf();
             return START_NOT_STICKY;
         }
 
+        if (mStopping && (mStopServiceId != 0 || ACTION_START.equals(action))) cancelFade();
         if (intent != null) {
             applyIntentSignal(intent);
         }
@@ -119,6 +154,7 @@ public final class ZorstService extends Service {
 
     @Override
     public void onDestroy() {
+        cancelFade();
         mHandler.removeCallbacks(mPollRunnable);
         DiagnosticLogger.log("service", "destroyed");
         mPlayer.stop();
@@ -161,14 +197,17 @@ public final class ZorstService extends Service {
     private void applyAutoStart(EngineConfig.Snapshot config) {
         if (mManualMode) return;
         DriveSignal signal = SignalState.getSignal();
+        if (mStopping && (!config.autoStartDrive || (signal.gear >= 2 && signal.gear <= 4))) cancelFade();
         if (config.autoStartDrive) {
             boolean inDriveOrReverse = signal.gear == 4 || signal.gear == 3 || signal.gear == 2;
             if (inDriveOrReverse && signal.ready && !mScreenOff && !mPlayer.isRunning()) {
                 DiagnosticLogger.log("autostart", "drive start gear=" + signal.gear + " ready=" + signal.ready);
                 mPlayer.start();
             } else if (signal.gear == 1 && mPlayer.isRunning()) {
+                if (mStopping) return;
                 DiagnosticLogger.log("autostart", "park stop gear=" + signal.gear);
-                mPlayer.stop();
+                if (config.startSounds) fadeStop(0);
+                else mPlayer.stop();
             }
             return;
         }
@@ -213,6 +252,7 @@ public final class ZorstService extends Service {
                 DiagnosticLogger.log("autostop", "screen off -> stop audio");
             }
             mScreenOff = true;
+            cancelFade();
             if (mPlayer.isRunning()) {
                 mPlayer.stop();
             }

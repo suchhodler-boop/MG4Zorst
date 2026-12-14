@@ -1,10 +1,20 @@
 # MG4Zorst / MG4 Exhaust
 
-A live engine-sound synthesizer for the MG4 head unit, targeting Android 9 / API 28.
+MG4Zorst generates engine sound in real time on the MG4 head unit (Android 9 / API 28).
+The sound follows your accelerator input, road speed, engine load and regenerative
+braking. Choose from 18 engine profiles and three instrument layouts.
 
-The first build uses a procedural AudioTrack engine instead of bundled WAV loops,
-so the sound can be tuned around throttle, regen, speed, and load without dealing
-with .wav files.
+[Download the latest release](https://github.com/suchhodler-boop/MG4Zorst/releases/latest)
+
+![Futuristic dashboard with a blue RPM ribbon, gear, speed, throttle, boost and animated road](docs/screenshots/futuristic.png)
+
+## What's new in 0.2.1
+
+Orbit EV replaces Futuristic 2. The new Futuristic dashboard joins Classic and
+Digital, and all three now support mph as well as km/h. Playback also starts
+with extra audio buffered to help reduce stuttering when the head unit is busy.
+
+[Full changelog since 0.1.113](https://github.com/suchhodler-boop/MG4Zorst/releases/tag/v0.2.1)
 
 ## Compatibility
 
@@ -17,6 +27,40 @@ Support is confirmed for:
 
 Expected to work on all other MG4 models, but compatibility outside the versions
 listed above has not yet been confirmed.
+
+## Engines
+
+![Engine configuration with all 18 profiles and the per-engine sound controls](docs/screenshots/engines.png)
+
+| Profile group | Engines |
+| --- | --- |
+| Inline | Inline 3, I4 Hot Hatch, Turbo 4, Volvo I5, Inline 6, Diesel I6 |
+| Flat | Flat 4, Flat 6 |
+| V engines | V6, V8 Flat, V8 Cross, TT V8, V10, F1 V10, V12 |
+| Rotary | Mazda 13B |
+| Electric | Futuristic, Orbit EV |
+
+## Instruments
+
+Select **Open instruments** to switch layouts or change the speed unit.
+The controls fade after five seconds. Tap the dashboard to show them again.
+Your layout and units are saved independently of the engine.
+
+The dashboard screenshots show simulated driving data at 1920 x 720.
+
+![Classic dashboard with separate speedometer, tachometer and boost gauge](docs/screenshots/classic.png)
+![Digital dashboard with RPM strip, speed, gear and boost](docs/screenshots/digital.png)
+
+## Startup
+
+**Open instruments on launch** opens the saved dashboard. **Startup & shutdown
+sounds** adds an engine-specific start and a short rundown. Both are optional
+and independent of the automatic playback settings.
+
+![Startup and volume settings with both new options enabled](docs/screenshots/startup.png)
+
+<details>
+<summary>Earlier releases</summary>
 
 ## Version 0.1.113
 
@@ -38,7 +82,7 @@ listed above has not yet been confirmed.
 
 ## Version 0.1.102
 
-- Added boost guage when turbo engine is enabled
+- Added boost gauge when turbo engine is enabled
 
 ## Version 0.1.101
 
@@ -69,20 +113,17 @@ listed above has not yet been confirmed.
 - Turbo 4 starts with boost enabled and a 6500 RPM limit; its turbo toggle is saved separately.
 - No experimental labels in the engine selector. Existing engine IDs/settings are preserved.
 
-![Classic instruments](docs/screenshots/classic.png)
-![Digital instruments](docs/screenshots/digital.png)
+</details>
+
+## Audio and controls
+
 ![Main controls](docs/screenshots/main.png)
-
-## Engines And Audio
-
-Inline 3, Inline 4 Hot Hatch, Turbo 4 Cyl, Flat 4 Boxer, Inline 6, Diesel I6,
-Flat 6, V6, Volvo 2.5 Inline 5, V8 flat-plane, V8 cross-plane, Twin Turbo V8,
-V10, V12, Mazda 13B, F1 V10, Futuristic Motor and Futuristic 2.
 
 The procedural renderer and six-speed powertrain live in the `audio/engine` package. The V6 has six evenly spaced firing events and separate
 bank exhaust paths. Turbo 4 has its own exhaust profile and uses the existing
-progressive boost renderer. These are synthetic profiles, not recordings or
-claims of exact reproductions of a particular production engine.
+progressive boost renderer. Driving sounds are synthesized through AudioTrack,
+not played from loops. Only the optional starter motor uses recorded audio:
+two short [CC0 starter clips](STARTER_SOURCES.md).
 
 Per-engine lumpy cam, lumpy idle and maximum RPM are retained. Source gain is
 0-500%, with a 200% default; cabin mix is fixed at 100%. The gearbox offers Early,
@@ -109,7 +150,7 @@ Use the Android SDK with platform 28 and a compatible JDK:
 .\tools\sign_release.ps1
 ```
 
-Output: `app/build/outputs/apk/release/MG4Zorst-0.1.113-platform-signed.apk`.
+Output: `app/build/outputs/apk/release/MG4Zorst-0.2.1-platform-signed.apk`.
 The release uses the existing platform key and v1 signing for the MG head unit.
 The APK does not package engine WAV/RAW banks or a native engine-sim core.
 
