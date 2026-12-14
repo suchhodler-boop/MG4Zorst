@@ -1,10 +1,5 @@
-## What's new since v0.2.1
+## What's new since v0.2.3
 
-- Choose **NA (naturally aspirated), Turbo or Supercharger** from Engine Configuration. Tap the spanner to tune the selected engine without leaving the screen.
-- Each engine remembers its induction and tuning settings. Existing turbo and flutter selections carry over.
-- **Turbo:** Choose Standard BOV, Flutter, Surge or Snap. Adjust turbo volume and peak boost.
-- **Supercharger:** Choose Hellcat, Classic Roots or Street Blower. Adjust whine volume, pulley ratio and peak boost.
-- The boost gauge now responds to both systems. Turbo pressure builds progressively, while supercharger boost responds directly to RPM and throttle and drops on lift-off.
-- Use **Test > Induction Test** to try the selected setup without switching it back to Turbo.
-
-Forced induction is available on all engine profiles except F1 V10, Futuristic and Orbit EV.
+- Fixed automatic dial opening when you return to MG4Zorst while it is already running. No force stop is needed.
+- The Startup option is now called **Open dials when app opens**. Your existing preference and dashboard selection carry over.
+- Audio autostart is unchanged. It will not bring MG4Zorst to the foreground over another app.
