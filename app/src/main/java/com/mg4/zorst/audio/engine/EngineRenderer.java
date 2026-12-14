@@ -12,7 +12,7 @@ public final class EngineRenderer implements SoundSource {
         public String profile = "r4";
         public double rpm = 750, maxRpm = 9000, load = 0.12, pedal, volume = 2;
         public double chargerVolume = 0.6, overrunTime;
-        public int charger, blowerStyle, blowoffStyle = 1;
+        public int overrunStyle, charger, blowerStyle, blowoffStyle = 1;
         public double peakBar = 1, pulleyRatio = 2.36;
         public boolean ready = true, overrun, limiter, lumpyCam, lumpyIdle;
         public long shiftEvent;
@@ -68,6 +68,7 @@ public final class EngineRenderer implements SoundSource {
                     f1Synth.render(block);
                 } else {
                     activeVoice = "combustion";
+                    synth.overrunStyle = state.overrunStyle;
                     synth.profile = EngineProfile.get(profileId);
                     if (synth.profile == null) synth.profile = EngineProfile.get("r4");
                     synth.volume = bounded(state.volume, 0, 5);

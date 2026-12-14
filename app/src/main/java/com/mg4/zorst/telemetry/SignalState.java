@@ -35,6 +35,7 @@ public final class SignalState {
     public static void setSignal(float throttle01, float regen01, float speedKmh, boolean ready, int gear,
                                  int driveMode, float powerSigned) {
         synchronized (LOCK) {
+            EngineConfig.driveModeChanged(driveMode);
             sSignal = new DriveSignal(throttle01, regen01, speedKmh, ready, gear, driveMode, powerSigned);
         }
     }
@@ -170,7 +171,7 @@ public final class SignalState {
             case 6:
                 return "snow";
             case 7:
-                return "custom unsupported";
+                return "custom";
             default:
                 return "unknown (" + driveMode + ")";
         }

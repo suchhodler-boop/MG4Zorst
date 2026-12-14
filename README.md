@@ -8,7 +8,19 @@ braking. Choose from 18 engine profiles and three instrument layouts.
 
 ![Futuristic dashboard with a blue RPM ribbon, gear, speed, throttle, boost and animated road](docs/screenshots/futuristic.png)
 
-## What's new in 0.2.4
+## What's new in 0.2.8
+
+- Added optional Drive Profiles for ECO/Snow, Normal/Custom and Sports. Save an engine, induction sound, gearbox, overrun, dashboard and volume for each. Turning profiles off restores your usual setup.
+- Added procedural lift-off sounds: Off, Subtle, Sport and Aggressive.
+- Forced Induction and Overrun now have global defaults and per-engine overrides. Active drive profiles take priority.
+- Choose continuous drive or a 4-, 5- or 6-speed gearbox independently of shift style.
+- Added a new MG4 exhaust icon and in-app installation for future updates. Android may ask for confirmation. Save APK is still available for manual installation.
+
+Upgrading from v0.2.4 or earlier? Install this APK manually once to get the new updater.
+
+[Release notes](https://github.com/suchhodler-boop/MG4Zorst/releases/tag/v0.2.8)
+
+## Version 0.2.4
 
 Enable **Startup > Open dials when app opens** to go straight to your saved
 dashboard, even when MG4Zorst is already running in the background. Your
@@ -146,8 +158,9 @@ music/radio volume or fader.
 
 ## Updates And Logs
 
-The app checks GitHub releases, displays release notes and downloads the APK to
-Downloads for manual installation. Silent installation is not implemented.
+The app checks GitHub releases and shows the changelog. **Update now** verifies
+the APK and sends it to Android's installer. **Save APK** keeps a copy in
+Downloads for manual installation.
 Diagnostics can export standard or verbose logs to Downloads.
 
 ## Build
@@ -159,7 +172,7 @@ Use the Android SDK with platform 28 and a compatible JDK:
 .\tools\sign_release.ps1
 ```
 
-Output: `app/build/outputs/apk/release/MG4Zorst-0.2.4-platform-signed.apk`.
+Output: `app/build/outputs/apk/release/MG4Zorst-0.2.8-platform-signed.apk`.
 The release uses the existing platform key and v1 signing for the MG head unit.
 The APK does not package engine WAV/RAW banks or a native engine-sim core.
 

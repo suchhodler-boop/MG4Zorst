@@ -19,6 +19,8 @@ public final class EnginePowertrain {
     private boolean directLimiter;
     private double lastSpeed;
 
+    public synchronized void setGearCount(int gears) { engine.setGearCount(gears); }
+
     public EnginePowertrain() { engine.setEvMode(true); }
 
     public synchronized void tick(double dt, long now, double speed, double pedal,
