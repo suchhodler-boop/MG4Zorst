@@ -65,6 +65,12 @@ public final class EngineConfig {
     private static final int[] sOutputGainAdjust = new int[ENGINE_COUNT];
     private static final int[] sLimiterAdjust = new int[ENGINE_COUNT];
 
+    public static final int NONE = 0, TURBO = 1, SUPERCHARGER = 2;
+    private static final int[] induction = new int[ENGINE_COUNT], blowoff = new int[ENGINE_COUNT],
+            blower = new int[ENGINE_COUNT], pulley = new int[ENGINE_COUNT],
+            whine = new int[ENGINE_COUNT], turboGain = new int[ENGINE_COUNT],
+            turboPeak = new int[ENGINE_COUNT], blowerPeak = new int[ENGINE_COUNT];
+    private static final int[] DEFAULT_RATIOS = {236, 213, 222};
     private static boolean sTurbo = false;
     private static boolean sTurbo4 = true;
     private static boolean sTurboV8tt = true;
@@ -150,6 +156,16 @@ public final class EngineConfig {
             float legacyVolume = Math.max(0, Math.min(5,
                     p.getFloat("synth_volume", p.getFloat("car_volume", 0.65f) == 0 ? 0 : 2f)));
             for (int i = 0; i < ENGINE_COUNT; i++) {
+                boolean legacyTurbo = i == ENGINE_TURBO_4 ? sTurbo4 : i == ENGINE_V8_TWIN_TURBO ? sTurboV8tt : sTurbo;
+                induction[i] = clampPercent(p.getInt(key("induction", i), legacyTurbo ? TURBO : NONE), 0, 2);
+                blowoff[i] = clampPercent(p.getInt(key("blowoff", i), sTurboFlutter ? 1 : 0), 0, 3);
+                blower[i] = clampPercent(p.getInt(key("blower", i), 0), 0, 2);
+                pulley[i] = clampPercent(p.getInt(key("pulley", i), DEFAULT_RATIOS[blower[i]]), 100, 350);
+                whine[i] = clampPercent(p.getInt(key("whine", i), 65), 0, 100);
+                turboGain[i] = clampPercent(p.getInt(key("turbo_gain", i), sTurboVolume), 0, 100);
+                turboPeak[i] = clampPercent(p.getInt(key("turbo_peak", i), p.contains("turbo_psi") ?
+                        Math.round(sMaxBoostPsi / 1.45f) : 10), 1, 10);
+                blowerPeak[i] = clampPercent(p.getInt(key("blower_peak", i), 8), 1, 10);
                 sEngineVolume[i] = Math.max(0, Math.min(5,
                         p.getFloat(key("engine_volume", i), legacyVolume)));
             }
@@ -190,6 +206,15 @@ public final class EngineConfig {
                 e.putInt(key("limiter_adjust", i), sLimiterAdjust[i]);
                 e.putFloat(key("engine_volume", i), sEngineVolume[i]);
             }
+            int active = sEngineLayout;
+            e.putInt(key("induction", active), induction[active]);
+            e.putInt(key("blowoff", active), blowoff[active]);
+            e.putInt(key("blower", active), blower[active]);
+            e.putInt(key("pulley", active), pulley[active]);
+            e.putInt(key("whine", active), whine[active]);
+            e.putInt(key("turbo_gain", active), turboGain[active]);
+            e.putInt(key("turbo_peak", active), turboPeak[active]);
+            e.putInt(key("blower_peak", active), blowerPeak[active]);
             e.putBoolean("turbo", sTurbo);
             e.putBoolean("turbo4_enabled", sTurbo4);
             e.putBoolean("turbo_v8tt_enabled", sTurboV8tt);
@@ -228,11 +253,8 @@ public final class EngineConfig {
     public static Snapshot snapshot() {
         synchronized (LOCK) {
             int engine = clampEngineLayout(sEngineLayout);
-            boolean turbo = supportsTurbo(engine) && (
-                    engine == ENGINE_TURBO_4 ? sTurbo4
-                            : engine == ENGINE_V8_TWIN_TURBO ? sTurboV8tt
-                            : sTurbo);
-            boolean flutter = supportsTurbo(engine) && sTurboFlutter;
+            boolean turbo = supportsTurbo(engine) && induction[engine] == TURBO;
+            boolean flutter = blowoff[engine] == 1;
             return new Snapshot(
                     engine,
                     cylindersForLayout(engine),
@@ -242,7 +264,7 @@ public final class EngineConfig {
                     turbo,
                     sTurboType,
                     flutter,
-                    sTurboVolume,
+                    turboGain[engine],
                     sMaxBoostPsi,
                     sSynthMode,
                     sPitchAdjust[engine],
@@ -286,26 +308,45 @@ public final class EngineConfig {
         }
     }
 
-    public static void setTurboEnabled(boolean turbo) {
+    public static void setTurboEnabled(boolean enabled) { setInduction(enabled ? TURBO : NONE); }
+
+    public static void setInduction(int mode) {
         synchronized (LOCK) {
-            if (!supportsTurbo(sEngineLayout)) return;
-            if (sEngineLayout == ENGINE_TURBO_4) sTurbo4 = turbo;
-            else if (sEngineLayout == ENGINE_V8_TWIN_TURBO) sTurboV8tt = turbo;
-            else sTurbo = turbo;
+            if (supportsTurbo(sEngineLayout)) induction[sEngineLayout] = clampPercent(mode, NONE, SUPERCHARGER);
         }
     }
 
-    public static void setTurboFlutter(boolean turboFlutter) {
+    public static void setTurboFlutter(boolean flutter) { setBlowoff(flutter ? 1 : 0); }
+    public static void setBlowoff(int style) {
+        synchronized (LOCK) { blowoff[sEngineLayout] = clampPercent(style, 0, 3); }
+    }
+
+    public static void setBlower(int style) {
         synchronized (LOCK) {
-            if (!supportsTurbo(sEngineLayout)) return;
-            sTurboFlutter = turboFlutter;
+            int i = sEngineLayout;
+            if (blower[i] == style) return;
+            blower[i] = clampPercent(style, 0, 2);
+            pulley[i] = DEFAULT_RATIOS[blower[i]];
         }
+    }
+
+    public static void setPulley(int value) {
+        synchronized (LOCK) { pulley[sEngineLayout] = clampPercent(value, 100, 350); }
+    }
+
+    public static void setPeak(int tenths) {
+        synchronized (LOCK) {
+            int i = sEngineLayout;
+            (induction[i] == SUPERCHARGER ? blowerPeak : turboPeak)[i] = clampPercent(tenths, 1, 10);
+        }
+    }
+
+    public static void setWhine(int value) {
+        synchronized (LOCK) { whine[sEngineLayout] = clampPercent(value, 0, 100); }
     }
 
     public static void setTurboVolume(int volume) {
-        synchronized (LOCK) {
-            sTurboVolume = clampPercent(volume, 0, 100);
-        }
+        synchronized (LOCK) { turboGain[sEngineLayout] = clampPercent(volume, 0, 100); }
     }
 
     public static void setMaxBoostPsi(int psi) {
@@ -453,6 +494,7 @@ public final class EngineConfig {
         public final boolean smooth;
         public final boolean lumpyCam;
         public final boolean lumpyIdle;
+        public final int inductionMode, blowoffStyle, blowerStyle, whineVolume, pulleyRatio, peakTenths;
         public final boolean turbo;
         public final int turboType;
         public final boolean turboFlutter;
@@ -496,6 +538,12 @@ public final class EngineConfig {
             this.smooth = smooth;
             this.lumpyCam = lumpyCam;
             this.lumpyIdle = lumpyIdle;
+            inductionMode = supportsTurbo(engineLayout) ? induction[engineLayout] : NONE;
+            blowoffStyle = blowoff[engineLayout];
+            blowerStyle = blower[engineLayout];
+            whineVolume = whine[engineLayout];
+            pulleyRatio = pulley[engineLayout];
+            peakTenths = (inductionMode == SUPERCHARGER ? blowerPeak : turboPeak)[engineLayout];
             this.turbo = turbo;
             this.turboType = turboType;
             this.turboFlutter = turboFlutter;

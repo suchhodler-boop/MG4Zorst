@@ -8,13 +8,14 @@ braking. Choose from 18 engine profiles and three instrument layouts.
 
 ![Futuristic dashboard with a blue RPM ribbon, gear, speed, throttle, boost and animated road](docs/screenshots/futuristic.png)
 
-## What's new in 0.2.1
+## What's new in 0.2.3
 
-Orbit EV replaces Futuristic 2. The new Futuristic dashboard joins Classic and
-Digital, and all three now support mph as well as km/h. Playback also starts
-with extra audio buffered to help reduce stuttering when the head unit is busy.
+Choose **NA**, **Turbo** or **Supercharger** directly in Engine Configuration.
+The spanner opens tuning for the selected engine. Pick from four turbo blowoff
+sounds or three supercharger styles, with simulated boost on all three dashboards.
+Each engine remembers its own settings.
 
-[Full changelog since 0.1.113](https://github.com/suchhodler-boop/MG4Zorst/releases/tag/v0.2.1)
+[Full changelog since 0.2.1](https://github.com/suchhodler-boop/MG4Zorst/releases/tag/v0.2.3)
 
 ## Compatibility
 
@@ -150,7 +151,7 @@ Use the Android SDK with platform 28 and a compatible JDK:
 .\tools\sign_release.ps1
 ```
 
-Output: `app/build/outputs/apk/release/MG4Zorst-0.2.1-platform-signed.apk`.
+Output: `app/build/outputs/apk/release/MG4Zorst-0.2.3-platform-signed.apk`.
 The release uses the existing platform key and v1 signing for the MG head unit.
 The APK does not package engine WAV/RAW banks or a native engine-sim core.
 

@@ -12,7 +12,8 @@ public final class EngineRenderer implements SoundSource {
         public String profile = "r4";
         public double rpm = 750, maxRpm = 9000, load = 0.12, pedal, volume = 2;
         public double chargerVolume = 0.6, overrunTime;
-        public int charger;
+        public int charger, blowerStyle, blowoffStyle = 1;
+        public double peakBar = 1, pulleyRatio = 2.36;
         public boolean ready = true, overrun, limiter, lumpyCam, lumpyIdle;
         public long shiftEvent;
         public int shiftDirection, shiftStyle;
@@ -71,7 +72,8 @@ public final class EngineRenderer implements SoundSource {
                     if (synth.profile == null) synth.profile = EngineProfile.get("r4");
                     synth.volume = bounded(state.volume, 0, 5);
                     synth.interior = 1;
-                    synth.chargerMode = state.charger;
+                    synth.induction(state.charger, state.blowoffStyle, state.blowerStyle,
+                            state.pulleyRatio, state.peakBar);
                     synth.chargerVolume = bounded(state.chargerVolume, 0, 1);
                     synth.setMuted(!state.ready);
                     synth.camAmount = state.lumpyCam ? 1 : 0;
@@ -105,7 +107,7 @@ public final class EngineRenderer implements SoundSource {
     public double overrunTime() { return state.overrunTime; }
     public double pedal() { return bounded(state.pedal, 0, 1); }
     public double rpm() { return bounded(state.rpm, 0, 20000); }
-    /** Live compressor boost 0..1 when combustion turbo is armed; otherwise 0. */
+    /** Simulated manifold boost in bar when forced induction is armed; otherwise 0. */
     public double boost() {
         if (!"combustion".equals(activeVoice) || state.charger <= 0) return 0;
         return bounded(synth.boost(), 0, 1);
