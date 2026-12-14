@@ -1,5 +1,9 @@
-## What's new since v0.2.8
+## What's new since v0.2.9
 
-- Reduced supercharger static at idle and during gentle take-off on Hellcat, Classic Roots and Street Blower.
-- Fixed a volume dip when lifting off the accelerator while driving with overrun enabled. Parked revving is unchanged.
-- Added a separate BOV volume slider under Forced Induction > Turbo. Standard BOV, Flutter, Surge and Snap now default to 200%, adjustable from 0% to 300% without changing boost volume.
+- Added optional external control. Compatible dashboard apps can start, stop or toggle sound and receive playback updates without opening MG4Zorst.
+- Clients can select the engine, forced induction and overrun, adjust car volume, and enable or disable drive profiles.
+- Remote Stop pauses autostart for the current drive cycle. Rolling starts use a short engagement sound when startup sounds are enabled.
+
+Enable **Startup > Allow external app control** to opt in. The dashboard app must implement the controls separately.
+
+[Integration guide and Kotlin example](https://github.com/suchhodler-boop/MG4Zorst/blob/v0.2.10/INTEGRATION.md)

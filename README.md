@@ -8,7 +8,16 @@ braking. Choose from 18 engine profiles and three instrument layouts.
 
 ![Futuristic dashboard with a blue RPM ribbon, gear, speed, throttle, boost and animated road](docs/screenshots/futuristic.png)
 
-## What's new in 0.2.9
+## What's new in 0.2.10
+
+Enable **Startup > Allow external app control** to let compatible dashboard
+apps control sound and receive playback state. This is off by default and
+requires client support. See the [integration guide](INTEGRATION.md) for
+the permission, commands, Kotlin example and profile behaviour.
+
+[Release notes](https://github.com/suchhodler-boop/MG4Zorst/releases/tag/v0.2.10)
+
+## Version 0.2.9
 
 - Reduced supercharger static at idle and during gentle take-off on Hellcat, Classic Roots and Street Blower.
 - Fixed a volume dip when lifting off the accelerator while driving with overrun enabled. Parked revving is unchanged.
@@ -180,7 +189,7 @@ Use the Android SDK with platform 28 and a compatible JDK:
 .\tools\sign_release.ps1
 ```
 
-Output: `app/build/outputs/apk/release/MG4Zorst-0.2.9-platform-signed.apk`.
+Output: `app/build/outputs/apk/release/MG4Zorst-0.2.10-platform-signed.apk`.
 The release uses the existing platform key and v1 signing for the MG head unit.
 The APK does not package engine WAV/RAW banks or a native engine-sim core.
 

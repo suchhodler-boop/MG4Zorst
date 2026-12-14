@@ -34,6 +34,18 @@ public final class ZorstService extends Service {
     public static final String EXTRA_CHARACTER = "character";
     public static final String EXTRA_MANUAL = "manual";
 
+    static final String EXTERNAL = "external_control";
+    // Activity, receivers and service callbacks run on the same main looper.
+    private static ZorstService live;
+    public static boolean playing() { return live != null && live.mPlayer.isRunning(); }
+    public static boolean testing() { return playing() && live.mManualMode; }
+    static boolean fading() { return live != null && live.mStopping; }
+
+    private final PlaybackOverride override = new PlaybackOverride();
+    private void notifyPlayback() {
+        ControlReceiver.publish(this, EngineConfig.snapshot(), false);
+    }
+
     private static final String CHANNEL_ID = "mg4zorst_audio";
     private static final int NOTIFICATION_ID = 44;
 
@@ -47,6 +59,7 @@ public final class ZorstService extends Service {
     private final Runnable mFinishStop = () -> {
         mStopping = false;
         mPlayer.stop();
+        notifyPlayback();
         if (mStopServiceId != 0) {
             stopForeground(true);
             stopSelfResult(mStopServiceId);
@@ -84,6 +97,7 @@ public final class ZorstService extends Service {
                 mSignalProvider.read(ZorstService.this);
                 applyAutoStart(config);
             }
+            ControlReceiver.publish(ZorstService.this, config, false);
             logVerboseSnapshot(config);
             mHandler.postDelayed(this, 50);
         }
@@ -92,6 +106,7 @@ public final class ZorstService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        live = this;
         mPlayer.attach(getApplicationContext());   // v0.1.87: context for output-device routing
         EngineConfig.load(this);
         EngineConfig.Snapshot config = EngineConfig.snapshot();
@@ -120,12 +135,36 @@ public final class ZorstService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : ACTION_START;
+        boolean external = intent != null && intent.getBooleanExtra(EXTERNAL, false);
+        if (external) {
+            startForeground(NOTIFICATION_ID, buildNotification());
+            if (!ControlReceiver.enabled(this)) {
+                if (!playing() && !EngineConfig.snapshot().autoStartDrive && !EngineConfig.snapshot().autoStartOn)
+                    stopSelfResult(startId);
+                return START_NOT_STICKY;
+            }
+            if (ControlReceiver.TOGGLE.equals(action))
+                action = playing() && !mStopping ? ACTION_STOP : ACTION_START;
+            EngineConfig.Snapshot config = EngineConfig.snapshot();
+            if (ACTION_STOP.equals(action) && (config.autoStartDrive || config.autoStartOn)) {
+                // Keep monitoring for the next drive cycle, but do not restart this trip.
+                mManualMode = false;
+                override.stop(SignalState.getSignal().gear == 1);
+                if (playing() && config.startSounds) fadeStop(0);
+                else { cancelFade(); mPlayer.stop(); }
+                mHandler.removeCallbacks(mPollRunnable);
+                mHandler.post(mPollRunnable);
+                notifyPlayback();
+                return START_NOT_STICKY;
+            }
+        }
         if (ACTION_STOP.equals(action)) {
             DiagnosticLogger.log("service", "stop requested");
             mHandler.removeCallbacks(mPollRunnable);
             if (mPlayer.isRunning() && EngineConfig.snapshot().startSounds
                     && !intent.getBooleanExtra("immediate", false)) {
                 fadeStop(startId);
+                notifyPlayback();
                 return START_NOT_STICKY;
             }
             cancelFade();
@@ -135,6 +174,15 @@ public final class ZorstService extends Service {
             return START_NOT_STICKY;
         }
 
+        if (ACTION_START.equals(action)) {
+            if (external) {
+                override.start();
+                if (mManualMode) SignalState.setSignal(0, 0, 0, true);
+                mManualMode = false;
+                mSignalProvider.read(this);
+                SignalState.setMasterVolume(EngineConfig.snapshot().carVolume);
+            } else override.clear();
+        }
         if (mStopping && (mStopServiceId != 0 || ACTION_START.equals(action))) cancelFade();
         if (intent != null) {
             applyIntentSignal(intent);
@@ -149,7 +197,8 @@ public final class ZorstService extends Service {
             mHandler.removeCallbacks(mPollRunnable);
             mHandler.post(mPollRunnable);
         }
-        return START_STICKY;
+        notifyPlayback();
+        return external ? START_NOT_STICKY : START_STICKY;
     }
 
     @Override
@@ -158,6 +207,8 @@ public final class ZorstService extends Service {
         mHandler.removeCallbacks(mPollRunnable);
         DiagnosticLogger.log("service", "destroyed");
         mPlayer.stop();
+        live = null;
+        notifyPlayback();
         super.onDestroy();
     }
 
@@ -197,6 +248,8 @@ public final class ZorstService extends Service {
     private void applyAutoStart(EngineConfig.Snapshot config) {
         if (mManualMode) return;
         DriveSignal signal = SignalState.getSignal();
+        if (!ControlReceiver.enabled(this)) override.clear();
+        if (override.suppress(config.autoStartDrive, signal.ready, signal.gear)) return;
         if (mStopping && (!config.autoStartDrive || (signal.gear >= 2 && signal.gear <= 4))) cancelFade();
         if (config.autoStartDrive) {
             boolean inDriveOrReverse = signal.gear == 4 || signal.gear == 3 || signal.gear == 2;
@@ -251,6 +304,7 @@ public final class ZorstService extends Service {
             if (!mScreenOff) {
                 DiagnosticLogger.log("autostop", "screen off -> stop audio");
             }
+            override.clear();
             mScreenOff = true;
             cancelFade();
             if (mPlayer.isRunning()) {

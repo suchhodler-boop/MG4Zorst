@@ -21,6 +21,8 @@ public final class ZorstSynthEngine {
     private int fadeStep = 8;
     private double liftTime = -1;
     private boolean liftArmed;
+    private boolean firstReady = true;
+    private boolean rollingStart;
 
     void setSequence(EngineSequence sequence) { this.sequence = sequence; }
     void setStopping(boolean stopping) { this.stopping = stopping; }
@@ -150,6 +152,18 @@ public final class ZorstSynthEngine {
             state.rpm = 3000 + n * 15500;
             state.shiftRpm = 3000 + sn * 15500;
         }
+        // Offset the event counter once, leaving subsequent real shifts distinct.
+        if (firstReady && signal.ready) {
+            firstReady = false;
+            rollingStart = config.startSounds && signal.speedKmh > 1.5f && !stopping;
+            if (rollingStart) {
+                state.shiftDirection = 1;
+                state.shiftStyle = ShiftSoundVoice.NORMAL;
+                state.shiftPedal = .5;
+                state.shiftRpm = state.rpm;
+            }
+        }
+        if (rollingStart) state.shiftEvent++;
         if (sequence != null) sequence.prepare(state,
                 signal.speedKmh > 0 || signal.throttle01 > .015f || !config.startSounds, stopping);
         // Cluster/debug must show the RPM the synth hears (acoustic), not pre-remap gearbox RPM.
