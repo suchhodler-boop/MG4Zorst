@@ -1,10 +1,13 @@
-## Updating to v0.2.13
+## IMPORTANT: Installing v0.2.14
 
-On v0.2.12, use Check for Update. On v0.2.11 or earlier, use MG4 Install or download the APK in a browser and install it over the existing app. Do not uninstall first.
+- From v0.2.12 or v0.2.13: use Save APK, then open the file in Downloads, or use MG4 Install. Update now can fail on some head units.
+- From v0.2.11 or earlier: use MG4 Install or download the signed APK from GitHub in a browser.
 
-## What's new since v0.2.12
+Install over the existing app. Do not uninstall first.
 
-- Fixed a problem where Auto start drive could stay checked but stop monitoring after an external update. Monitoring now resumes after updates and when you reopen the app.
-- Added support for the head unit's quick-boot broadcast.
-- With Auto start drive enabled, selecting Drive or Reverse starts the engine sound. Returning to Park stops it.
-- Pressing Stop keeps the current trip quiet without disabling autostart for the next trip.
+## What's new in v0.2.14
+
+- For future updates, if direct installation cannot start, you can open Android's installer where available or save the verified APK to Downloads without downloading it again.
+- Diagnostics now keeps the last installation failure and the step that failed, even when logging is off.
+
+Both recovery options passed Android 9 emulator tests. The cause of the direct installation failure on the MG head unit remains unconfirmed.

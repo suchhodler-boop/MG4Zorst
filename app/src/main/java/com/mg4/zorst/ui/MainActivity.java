@@ -59,7 +59,7 @@ import java.util.Locale;
 public final class MainActivity extends Activity {
     private static final int REQUEST_WRITE_STORAGE_FOR_UPDATE = 41;
     private static final int REQUEST_WRITE_STORAGE_FOR_LOG = 42;
-    private static final String FALLBACK_VERSION = "0.2.13";
+    private static final String FALLBACK_VERSION = "0.2.14";
     private static final java.util.concurrent.atomic.AtomicBoolean updating = new java.util.concurrent.atomic.AtomicBoolean();
     private static final String PUBLISHED_VERSION_PREFIX = "Published version: ";
     private static final String RELEASES_LATEST_URL = "https://api.github.com/repos/suchhodler-boop/MG4Zorst/releases/latest";
@@ -1342,6 +1342,8 @@ public final class MainActivity extends Activity {
         status.setPadding(14, 12, 14, 12);
         status.setBackground(round(Color.rgb(12, 14, 18), 10, Color.rgb(54, 62, 72)));
         panel.addView(status, matchWrap());
+        String updateFailure = UpdateInstaller.lastFailure(this);
+        if (!updateFailure.isEmpty()) panel.addView(label(updateFailure, 15, TEXT), matchWrap());
 
         CompoundButton.OnCheckedChangeListener listener = (buttonView, isChecked) -> {
             if (buttonView == logging && !isChecked) {
@@ -2196,55 +2198,73 @@ public final class MainActivity extends Activity {
             String failure = "Download failed. Check your connection and available space.";
             boolean verified = false;
             try {
-                staged = File.createTempFile("mg4-update-", ".apk", getCacheDir());
-                java.security.MessageDigest hash = java.security.MessageDigest.getInstance("SHA-256");
-                HttpURLConnection connection = openDownloadConnection(info.apkUrl, 0);
-                long total = 0;
-                try (InputStream input = connection.getInputStream();
-                     FileOutputStream output = new FileOutputStream(staged)) {
-                    byte[] buffer = new byte[32768];
-                    int read, last = -1;
-                    while ((read = input.read(buffer)) != -1) {
-                        total += read;
-                        if (total > info.size) throw new java.io.IOException("Unexpected APK length");
-                        output.write(buffer, 0, read);
-                        hash.update(buffer, 0, read);
-                        int percent = (int) (total * 100 / info.size);
-                        if (last != percent) {
-                            last = percent;
-                            mHandler.post(() -> {
-                                bar.setProgress(percent);
-                                status.setText("Downloading update: " + percent + "%");
-                            });
+                File cached = VerifiedUpdateProvider.cached(this, info.digest);
+                if (!cached.isFile() || cached.length() != info.size) {
+                    staged = File.createTempFile("mg4-update-", ".apk", getCacheDir());
+                    HttpURLConnection connection = openDownloadConnection(info.apkUrl, 0);
+                    long total = 0;
+                    try (InputStream input = connection.getInputStream();
+                         FileOutputStream output = new FileOutputStream(staged)) {
+                        byte[] buffer = new byte[32768];
+                        int read, last = -1;
+                        while ((read = input.read(buffer)) != -1) {
+                            total += read;
+                            if (total > info.size) throw new java.io.IOException("Unexpected APK length");
+                            output.write(buffer, 0, read);
+                            int percent = (int) (total * 100 / info.size);
+                            if (last != percent) {
+                                last = percent;
+                                mHandler.post(() -> {
+                                    bar.setProgress(percent);
+                                    status.setText("Downloading update: " + percent + "%");
+                                });
+                            }
                         }
+                    } finally {
+                        connection.disconnect();
                     }
-                } finally {
-                    connection.disconnect();
                 }
+                File candidate = staged != null ? staged : cached;
                 failure = "Update verification failed. Nothing was installed or saved.";
                 mHandler.post(() -> status.setText("Verifying update..."));
+                java.security.MessageDigest hash = java.security.MessageDigest.getInstance("SHA-256");
+                try (InputStream input = new java.io.FileInputStream(candidate)) {
+                    byte[] bytes = new byte[32768];
+                    int n;
+                    while ((n = input.read(bytes)) != -1) hash.update(bytes, 0, n);
+                }
                 StringBuilder hex = new StringBuilder();
                 for (byte b : hash.digest()) hex.append(String.format(Locale.US, "%02x", b & 255));
                 long code;
                 try {
-                    if (total != info.size) throw new SecurityException("Incomplete download");
+                    if (candidate.length() != info.size) throw new SecurityException("Incomplete download");
                     if (!info.digest.equalsIgnoreCase(hex.toString())) throw new SecurityException("SHA-256 mismatch");
-                    code = UpdateInstaller.verify(this, staged, info.version);
+                    code = UpdateInstaller.verify(this, candidate, info.version);
                 } catch (SecurityException error) {
+                    if (candidate == cached) cached.delete();
                     failure = "Update verification failed: " + error.getMessage();
                     throw error;
+                }
+                if (staged != null) {
+                    java.nio.file.Files.createDirectories(cached.getParentFile().toPath());
+                    VerifiedUpdateProvider.clear(this);
+                    java.nio.file.Files.move(staged.toPath(), cached.toPath());
+                    staged = null;
                 }
                 verified = true;
                 if (isDestroyed() || isFinishing()) return;
                 if (install) {
-                    failure = "Direct installation unavailable. Use Check for Update > Save APK.";
                     mHandler.post(() -> status.setText("Installing update..."));
-                    UpdateInstaller.install(this, staged, code);
+                    try {
+                        UpdateInstaller.install(this, cached, code);
+                    } catch (java.io.IOException | RuntimeException error) {
+                        mHandler.post(() -> showVerifiedUpdate(info));
+                    }
                 } else {
                     failure = "Could not save the verified APK to Downloads.";
                     File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
                     java.nio.file.Files.createDirectories(downloads.toPath());
-                    java.nio.file.Files.copy(staged.toPath(), new File(downloads, info.apkName).toPath(),
+                    java.nio.file.Files.copy(cached.toPath(), new File(downloads, info.apkName).toPath(),
                             java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                     showToast("Verified APK saved to Downloads");
                     mHandler.post(this::openDownloads);
@@ -2261,6 +2281,46 @@ public final class MainActivity extends Activity {
                 });
             }
         }, "MG4Zorst-update").start();
+    }
+
+    private void showVerifiedUpdate(UpdateInfo info) {
+        if (isDestroyed() || isFinishing()) return;
+        if (SignalState.getSignal().speedKmh > 0) {
+            showToast("Stop the car before installing. The verified update is cached.");
+            return;
+        }
+        Dialog dialog = new Dialog(this);
+        LinearLayout panel = dialogPanel("UPDATE READY", "MG4Zorst " + info.version + " downloaded and verified");
+        Intent open = VerifiedUpdateProvider.open(this, info.digest);
+        android.content.pm.ResolveInfo handler = getPackageManager().resolveActivity(open,
+                PackageManager.MATCH_DEFAULT_ONLY | PackageManager.MATCH_SYSTEM_ONLY);
+        Button save = actionButton("Save APK to Downloads");
+        save.setOnClickListener(v -> {
+            dialog.dismiss();
+            downloadUpdate(info);
+        });
+        if (handler != null && getPackageManager().checkPermission(Manifest.permission.INSTALL_PACKAGES,
+                handler.activityInfo.packageName) == PackageManager.PERMISSION_GRANTED) {
+            open.setPackage(handler.activityInfo.packageName);
+            Button install = optionButton("Open Android installer", true);
+            install.setOnClickListener(v -> {
+                if (SignalState.getSignal().speedKmh > 0) {
+                    showToast("Stop the car before installing");
+                    return;
+                }
+                try {
+                    startActivity(open);
+                    dialog.dismiss();
+                } catch (RuntimeException error) {
+                    DiagnosticLogger.log("update", "Installer UI: " + error);
+                    install.setVisibility(View.GONE);
+                    showToast("Android installer unavailable. Save the verified APK instead.");
+                }
+            });
+            panel.addView(install, centeredButtonParams());
+        }
+        panel.addView(save, centeredButtonParams());
+        showDialog(dialog, panel, 800);
     }
 
     private HttpURLConnection openDownloadConnection(String url, int redirects) throws Exception {
