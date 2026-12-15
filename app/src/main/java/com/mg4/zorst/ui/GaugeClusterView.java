@@ -1,7 +1,12 @@
 package com.mg4.zorst.ui;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Shader;
+import com.mg4.zorst.R;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -9,10 +14,9 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.view.View;
 
-/** Instrument canvas, composed in a fixed 1920 x 640 design space. */
+/** Instrument canvas, composed in a fixed 1920 x 720 design space. */
 public final class GaugeClusterView extends View {
     public static final int CLASSIC = 0, DIGITAL = 1, FUTURISTIC = 2;
-    private final VectorIce ice = new VectorIce();
     private long introStart;
     private float intro = 1, sweep, road, shownPedal;
 
@@ -28,9 +32,6 @@ public final class GaugeClusterView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final Path path = new Path();
-    private final Typeface normal = Typeface.create("sans-serif", Typeface.NORMAL);
-    private final Typeface medium = Typeface.create("sans-serif-medium", Typeface.NORMAL);
-    private final Typeface digits = Typeface.create("sans-serif-condensed", Typeface.BOLD);
     private int style, maximum = 8000;
     private float rpm, speed, shownRpm, shownSpeed, pedal, boost, shownBoost;
     private boolean showBoost;
@@ -46,7 +47,12 @@ public final class GaugeClusterView extends View {
     private long lastFrame;
 
     public GaugeClusterView(Context context) { super(context); setLayerType(View.LAYER_TYPE_HARDWARE, null); }
-    public void setStyle(int value) { style = value == DIGITAL || value == FUTURISTIC ? value : CLASSIC; invalidate(); }
+    public void setStyle(int value) {
+        int next = value == DIGITAL || value == FUTURISTIC ? value : CLASSIC;
+        if (next != style) face = null;
+        style = next;
+        invalidate();
+    }
     public int getStyle() { return style; }
 
     public void setValues(float rpm, int maximum, float speed, float pedal, String gear, String engine, String mode) {
@@ -86,16 +92,29 @@ public final class GaugeClusterView extends View {
         shownRpm += (rpm-shownRpm)*k; shownSpeed += (speed-shownSpeed)*k;
         shownBoost += (boost-shownBoost)*k;
         shownPedal += (pedal-shownPedal)*k;
-        if (style == FUTURISTIC && speed > 0) road = (road + dt*Math.min(5,speed/48)) % 2;
-        canvas.drawColor(Color.rgb(8,12,15));
-        float scale = Math.min(getWidth()/1920f, getHeight()/640f);
+        if (style == FUTURISTIC && speed > 0) {
+            // Six metres per stripe, easing into the faster highway perspective.
+            float u = clamp((speed - 25) / 75);
+            road = (road + dt * speed / 21.6f * (1 + u*u*(3 - 2*u))) % 1;
+        }
+        canvas.drawColor(0xff080c0f);
+        float scale = Math.min(getWidth()/1920f, getHeight()/720f);
         canvas.save();
-        canvas.translate((getWidth()-1920*scale)/2,(getHeight()-640*scale)/2);
+        canvas.translate((getWidth()-1920*scale)/2,(getHeight()-720*scale)/2);
         canvas.scale(scale,scale);
-        if (style == FUTURISTIC) {
-            ice.draw(canvas, intro, road, Math.round(displaySpeed(speed)), mph, shownRpm, maximum,
-                    shownPedal, showBoost, shownBoost, gear, engine, mode);
-        } else if (style == CLASSIC) classic(canvas); else digital(canvas);
+        if (style == FUTURISTIC && intro < .45f) {
+            float half = 960 * (float)Math.sin(intro / .45 * Math.PI / 2);
+            canvas.clipRect(960-half, 0, 960+half, 720);
+        }
+        if (face == null) {
+            int id = style == CLASSIC ? R.drawable.cluster_classic :
+                    style == DIGITAL ? R.drawable.cluster_digital : R.drawable.cluster_future;
+            face = BitmapFactory.decodeResource(getResources(), id);
+        }
+        canvas.drawBitmap(face, 0, 0, null);
+        if (style == CLASSIC) classic(canvas);
+        else if (style == DIGITAL) digital(canvas);
+        else future(canvas);
         float warning = Math.min(1, (shownRpm / maximum - .86f) / .12f);
         if (warning > 0) {
             for (int i=0; i<6; i++) {
@@ -104,176 +123,315 @@ public final class GaugeClusterView extends View {
             }
         }
         canvas.restore();
-        if (intro < 1 || (style == FUTURISTIC && (speed > 0 || Math.abs(pedal-shownPedal)>.002f))
+        if (intro < 1 || (style == FUTURISTIC && speed > 0) || Math.abs(pedal-shownPedal)>.002f
                 || Math.abs(rpm-shownRpm)>1 || Math.abs(speed-shownSpeed)>0.1f
                 || (showBoost && Math.abs(boost-shownBoost)>0.002f)) {
             postInvalidateOnAnimation();
         }
     }
 
+    private Bitmap face;
+    private float battery = -1, power;
+    private static final int ICE = 0xff76f5ff, AZURE = 0xff298eff;
+    private final LinearGradient wing = gradient(215,424,0xffafffff,0xff22dcff,0xff126bff);
+    private final LinearGradient revBand = gradient(90,175,0xffcdffff,0xff4adcf9,0xff1083ab);
+    private final LinearGradient cap = gradient(-32,32,0xffb4c0c8,0xff404e59,0xff111920);
+
+    private static LinearGradient gradient(int top,int bottom,int a,int b,int d) {
+        return new LinearGradient(0,top,0,bottom,new int[]{a,b,d},null,Shader.TileMode.CLAMP);
+    }
+
+    public void setEnergy(float percent, float signedPower) {
+        battery = percent >= 0 && percent <= 100 ? percent / 100 : -1;
+        power = clamp(Math.abs(signedPower)) * Math.signum(signedPower);
+    }
+
+    private static float clamp(float n) { return Math.min(1,finite(n)); }
+    private float swept(float n) { return n + (1-n)*sweep; }
+    private String unit() { return mph ? "mph" : "km/h"; }
+    private String velocity() { return Integer.toString(Math.round(displaySpeed(speed))); }
+    private String revs() { return Integer.toString(Math.round(shownRpm/10)*10); }
+    private String percent(float v) { return v < 0 ? "--%" : Math.round(v*100)+"%"; }
+    private int chargeColor() { return battery<0 ? MUTED : battery<.15f ? RED : battery<.3f ? 0xffffba45 : GREEN; }
+    private String auxName() { return showBoost ? "BOOST" : power<0 ? "REGEN" : "POWER"; }
+    private String auxUnit() { return showBoost ? "bar" : "%"; }
+    private float aux() { return showBoost ? shownBoost : Math.abs(power); }
+    private String auxValue() {
+        int n = Math.round(100*aux());
+        if (!showBoost) return Integer.toString(n);
+        return n==100 ? "1.00" : (n<10 ? "0.0" : "0.") + n;
+    }
+
+    private void fill(int color) {
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(color);
+    }
+
+    private void label(Canvas c,String value,float x,float y,float size,int color,float width) {
+        fill(color);
+        paint.setTypeface(Typeface.DEFAULT_BOLD);
+        paint.setTextAlign(Paint.Align.CENTER);
+        paint.setTextSize(size);
+        float w = paint.measureText(value);
+        if (w>width) paint.setTextSize(size*width/w);
+        c.drawText(value,x,y+paint.getTextSize()*.355f,paint);
+    }
+
+    private void line(Canvas c,float x,float y,float u,float v,int color,float width) {
+        fill(color);
+        paint.setStrokeWidth(width);
+        c.drawLine(x,y,u,v,paint);
+    }
+
+    private void quad(Canvas c,float x,float y,float a,float b,float u,float v,float h,float k,int color) {
+        fill(color);
+        path.rewind();
+        path.moveTo(x,y); path.lineTo(a,b); path.lineTo(u,v); path.lineTo(h,k); path.close();
+        c.drawPath(path,paint);
+    }
+
+    private void arc(Canvas c,float radius,float start,float span,int color,float width) {
+        rect.set(-radius,-radius,radius,radius);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setColor(color);
+        paint.setStrokeWidth(width);
+        c.drawArc(rect,start,span,false,paint);
+    }
+
+    private void hand(Canvas c,float degrees,boolean small) {
+        c.save();
+        c.rotate(degrees);
+        int len = small ? 86 : 191, w = small ? 4 : 7;
+        quad(c,-len/5,-w,len,-1,len,1,-len/5,w,0xffff3020);
+        line(c,0,-w*.56f,len,0,0xffffad93,small?1:2);
+        c.restore();
+        int r = small ? 15 : 32;
+        fill(Color.BLACK);
+        c.drawCircle(0,0,r+2,paint);
+        paint.setShader(cap);
+        fill(WHITE);
+        c.drawCircle(0,0,r,paint);
+        paint.setShader(null);
+        fill(0xff10151a);
+        c.drawCircle(0,0,r-3,paint);
+    }
+
+    private int rpmSteps() {
+        return (int)Math.ceil(maximum / (maximum>10000 ? 2000f : 1000f));
+    }
+
+    private String rpmTick(int i,int steps) {
+        int n = Math.round(i*maximum/(steps*100f));
+        return n%10==0 ? Integer.toString(n/10) : n/10+"."+n%10;
+    }
+
+    private void dial(Canvas c,boolean tach) {
+        c.save();
+        c.translate(tach ? 1555 : 365,360);
+        float value = swept(clamp(tach ? shownRpm/maximum : displaySpeed(shownSpeed)/(mph?160:240)));
+        arc(c,292,135,270,LINE,5);
+        arc(c,292,135,270*value,0x352dbdff,14);
+        arc(c,292,135,270*value,BLUE,5);
+        if (tach) arc(c,289,366,39,RED,11);
+        int steps = tach ? rpmSteps() : mph ? 8 : 12;
+        for (int i=0;i<=steps*5;i++) {
+            float t = i/(steps*5f);
+            double angle = Math.toRadians(135+270*t);
+            float x = (float)Math.cos(angle), y = (float)Math.sin(angle);
+            boolean major = i%5==0;
+            int ink = tach && t>=.855f ? RED : major ? WHITE : MUTED;
+            int r = major ? 248 : 264;
+            line(c,x*277,y*277,x*r,y*r,ink,major?4:2);
+            if (major) label(c,tach ? rpmTick(i/5,steps) : Integer.toString(i*4),
+                    x*215,y*215,tach?43:35,ink,69);
+        }
+        arc(c,180,135,270,0xff263139,1);
+        hand(c,135+270*value,false);
+        label(c,tach?revs():velocity(),0,106,68,tach && shownRpm>=maximum*.86f ? RED : WHITE,217);
+        label(c,tach?"RPM":unit(),0,166,21,MUTED,125);
+        label(c,tach?"x 1000":"MG4 EXHAUST",0,221,17,MUTED,149);
+        c.restore();
+    }
+
+    private void mini(Canvas c,boolean soc) {
+        c.save();
+        c.translate(soc?823:1097,460);
+        int color = soc ? chargeColor() : BLUE;
+        float n = soc ? battery : aux();
+        arc(c,99,180,180,LINE,4);
+        if (n>=0) arc(c,99,180,180*swept(n),color,4);
+        if (soc) arc(c,99,180,27,RED,5);
+        for (int i=0;i<=16;i++) {
+            double a = Math.PI*(1+i/16.);
+            float x = (float)Math.cos(a), y = (float)Math.sin(a);
+            boolean major = i%4==0;
+            int r = major ? 77 : 85;
+            line(c,x*92,y*92,x*r,y*r,soc && i<3 ? RED : major ? WHITE : MUTED,major?3:1.4f);
+        }
+        label(c,soc?"E":"0",-83,16,18,soc?RED:WHITE,34);
+        label(c,soc?"F":showBoost?"1":"100",83,16,18,WHITE,34);
+        label(c,soc?"1/2":showBoost?"0.5":"50",0,-60,17,MUTED,60);
+        if (n>=0) hand(c,180+180*swept(n),true);
+        label(c,soc?percent(n):auxValue(),0,39,28,WHITE,125);
+        label(c,soc?"BATTERY":auxName()+"  "+auxUnit(),0,68,15,color,130);
+        c.restore();
+    }
+
+    private void transmission(Canvas c,boolean vertical) {
+        String active = "PRN".contains(gear) ? gear : "D";
+        for (int i=0;i<4;i++) {
+            String letter = "PRND".substring(i,i+1);
+            boolean selected = letter.equals(active);
+            int x = vertical?453:792+27*i, y = vertical?324+51*i:228;
+            if (vertical && selected) {
+                fill(GREEN);
+                c.drawRoundRect(x-28,y-21,x+28,y+21,5,5,paint);
+            }
+            label(c,letter,x,y,vertical?27:22,selected?(vertical?0xff081916:GREEN):MUTED,27);
+        }
+    }
+
     private void classic(Canvas c) {
-        float limit = mph ? 160 : 240;
-        dial(c,450,310,280,displaySpeed(shownSpeed)+sweep*limit,limit,false);
-        dial(c,1470,310,280,shownRpm+(maximum-shownRpm)*sweep,maximum,true);
-        text(c,"SPEED",450,213,19,MUTED,normal);
-        text(c,"ENGINE SPEED",1470,213,19,MUTED,normal);
-        text(c,Integer.toString(Math.round(displaySpeed(speed))),450,446,62,WHITE,digits);
-        text(c,mph ? "mph" : "km/h",450,477,20,MUTED,normal);
-        text(c,Integer.toString(Math.round(shownRpm/10)*10),1470,446,62,WHITE,digits);
-        text(c,"RPM",1470,477,20,MUTED,normal);
-        text(c,engine.toUpperCase(java.util.Locale.US),960,142,25,WHITE,medium);
-        line(c,834,165,1086,165,LINE,1);
-        text(c,"GEAR",960,219,20,MUTED,normal);
-        if (showBoost) {
-            text(c,gear,960,318,110,rpm>=maximum*.86f?RED:WHITE,digits);
-            text(c,mode,960,360,20,GREEN,medium);
-            boostDial(c,960,455,92,shownBoost);
-            text(c,"THROTTLE  " + Math.round(pedal*100) + "%",960,568,16,MUTED,normal);
-            bar(c,830,582,260,6,pedal,GREEN);
-        } else {
-            text(c,gear,960,351,134,rpm>=maximum*.86f?RED:WHITE,digits);
-            text(c,mode,960,400,22,GREEN,medium);
-            text(c,"THROTTLE",960,476,18,MUTED,normal);
-            bar(c,810,496,300,7,pedal,GREEN);
-            text(c,Math.round(pedal*100)+" %",960,540,25,WHITE,medium);
-        }
-        footer(c);
+        dial(c,false);
+        dial(c,true);
+        label(c,engine,960,137,27,WHITE,369);
+        label(c,"GEAR",960,188,16,MUTED,70);
+        label(c,gear,960,246,87,WHITE,96);
+        label(c,mode,1079,205,19,GREEN,140);
+        transmission(c,false);
+        for (int i=0;i<3;i++) line(c,1049+i*17,249,1062+i*17,228,GREEN,9);
+        mini(c,true);
+        mini(c,false);
+        label(c,"THROTTLE",804,617,17,MUTED,110);
+        label(c,percent(shownPedal),1143,617,18,WHITE,70);
+        for (int i=0;i<40;i++) line(c,767+10*i,650,770+10*i,640,i<Math.round(shownPedal*40)?GREEN:LINE,7);
     }
 
-    private void boostDial(Canvas c, float x, float y, float r, float barValue) {
-        fill(Color.rgb(15,21,25)); c.drawCircle(x,y,r,paint);
-        stroke(Color.rgb(34,44,51),2); c.drawCircle(x,y,r,paint);
-        stroke(Color.rgb(83,96,105),1); c.drawCircle(x,y,r-5,paint);
-        arc(c,x,y,r-14,135,270,LINE,7);
-        float fraction = Math.min(1f, Math.max(0f, barValue));
-        arc(c,x,y,r-14,135,270*fraction,BLUE,7);
-        // Major ticks at 0, 0.5, 1.0 bar.
-        for (int i = 0; i <= 10; i++) {
-            float f = i / 10f;
-            boolean major = i % 5 == 0;
-            float a = (float) Math.toRadians(135 + f * 270);
-            float outer = r - 24, inner = outer - (major ? 16 : 8);
-            int color = major ? WHITE : MUTED;
-            line(c, x + (float) Math.cos(a) * inner, y + (float) Math.sin(a) * inner,
-                    x + (float) Math.cos(a) * outer, y + (float) Math.sin(a) * outer, color, major ? 2.5f : 1.2f);
-            if (major) {
-                String label = i == 0 ? "0" : (i == 5 ? ".5" : "1");
-                float tr = r - 52;
-                text(c, label, x + (float) Math.cos(a) * tr, y + (float) Math.sin(a) * tr + 8, 18, color, medium);
-            }
+    private void meter(Canvas c,int x,int y,int width,float value,int color) {
+        int count = width<200 ? 20 : 40;
+        float step = width/(float)count;
+        for (int i=0;i<count;i++) {
+            float p = x+i*step;
+            quad(c,p,y+26,p+6,y,p+step+3,y,p+step-3,y+26,i<Math.round(count*value)?color:LINE);
         }
-        text(c,"BOOST",x,y+62,16,MUTED,medium);
-        float a = (float) Math.toRadians(135 + 270 * fraction);
-        float nx = (float) Math.cos(a), ny = (float) Math.sin(a);
-        path.reset();
-        path.moveTo(x + nx * (r - 40), y + ny * (r - 40));
-        path.lineTo(x - nx * 18 - ny * 4, y - ny * 18 + nx * 4);
-        path.lineTo(x - nx * 18 + ny * 4, y - ny * 18 - nx * 4);
-        path.close();
-        fill(RED); c.drawPath(path, paint);
-        fill(Color.rgb(22,30,35)); c.drawCircle(x,y,12,paint);
-        stroke(Color.rgb(90,105,113),1.5f); c.drawCircle(x,y,12,paint);
-        fill(WHITE); c.drawCircle(x,y,3,paint);
     }
 
-    private void dial(Canvas c,float x,float y,float r,float value,float limit,boolean tach) {
-        fill(Color.rgb(15,21,25)); c.drawCircle(x,y,r,paint);
-        stroke(Color.rgb(34,44,51),2); c.drawCircle(x,y,r,paint);
-        stroke(Color.rgb(83,96,105),1); c.drawCircle(x,y,r-7,paint);
-        arc(c,x,y,r-20,135,270,LINE,9);
-        if(tach) arc(c,x,y,r-20,135+270*.86f,270*.14f,RED,9);
-        float fraction=Math.min(1,value/limit);
-        arc(c,x,y,r-20,135,270*fraction,tach&&fraction>=.86f?RED:BLUE,9);
-        int steps=tach?Math.round(limit/250):Math.round(limit/5);
-        for(int i=0;i<=steps;i++) {
-            float f=i/(float)steps;
-            boolean major=i%(tach?4:4)==0;
-            float a=(float)Math.toRadians(135+f*270);
-            float outer=r-36,inner=outer-(major?24:11);
-            int color=tach&&f>=.86f?RED:major?WHITE:MUTED;
-            line(c,x+(float)Math.cos(a)*inner,y+(float)Math.sin(a)*inner,
-                    x+(float)Math.cos(a)*outer,y+(float)Math.sin(a)*outer,color,major?3:1.5f);
-            if(major) {
-                String label=tach?Integer.toString(i/4):Integer.toString(i*5);
-                float tr=r-88;
-                text(c,label,x+(float)Math.cos(a)*tr,y+(float)Math.sin(a)*tr+12,34,color,medium);
+    private float curve(float x) {
+        float u = (x-960)/740;
+        return 77+57*u*u;
+    }
+
+    private void ribbon(Canvas c,boolean curved) {
+        int count = curved ? 98 : 70;
+        float level = swept(clamp(shownRpm/maximum));
+        for (int i=0;i<count;i++) {
+            boolean hot = i>=count*6/7;
+            boolean lit = i<Math.round(count*level);
+            int color = hot ? (lit ? 0xffff584b : 0xffb42c37) : lit ? ICE : curved ? 0xff1e426c : LINE;
+            if (curved) {
+                int x = 222+15*i;
+                float y = curve(x), end = curve(x+12);
+                quad(c,x,y,x+12,end,x+12,end+30,x,y+30,color);
+            } else {
+                float x = 389+20*i, y = 137-.94f*i, dx = (173-y)*.21f;
+                if (lit && !hot) paint.setShader(revBand);
+                quad(c,x,173,x+17,173,x+17+dx,y,x+dx,y,color);
+                paint.setShader(null);
             }
         }
-        // A fixed-position redline label keeps non-integer limits (e.g. 6500) explicit.
-        if(tach) text(c,"x1000  /  LIMIT "+Math.round(limit),x,y+220,17,MUTED,normal);
-        float a=(float)Math.toRadians(135+270*fraction),nx=(float)Math.cos(a),ny=(float)Math.sin(a);
-        path.reset(); path.moveTo(x+nx*(r-65),y+ny*(r-65));
-        path.lineTo(x-nx*32-ny*6,y-ny*32+nx*6);
-        path.lineTo(x-nx*32+ny*6,y-ny*32-nx*6);path.close();fill(RED);c.drawPath(path,paint);
-        fill(Color.rgb(22,30,35));c.drawCircle(x,y,20,paint);
-        stroke(Color.rgb(90,105,113),2);c.drawCircle(x,y,20,paint);
-        fill(WHITE);c.drawCircle(x,y,4,paint);
+        int steps = rpmSteps();
+        for (int i=0;i<=steps;i++) {
+            float t = i/(float)steps;
+            float x = curved ? 222+1470*t : 389+1400*t;
+            label(c,rpmTick(i,steps),x,curved?curve(x)+58:205,curved?24:27,t>=.855f?RED:WHITE,85);
+        }
     }
 
     private void digital(Canvas c) {
-        textLeft(c,"ENGINE RPM",132,58,20,MUTED,normal);
-        textLeft(c,Integer.toString(Math.round(shownRpm/10)*10),132,111,46,WHITE,digits);
-        text(c,"GEAR",1740,57,20,MUTED,normal);
-        text(c,gear,1740,151,92,WHITE,digits);
-        line(c,1634,35,1634,167,LINE,2);
-        float left=350,width=1215,part=width/48f;
-        for(int i=0;i<48;i++) {
-            float f=(i+1)/48f;
-            int color=f>=.86f?RED:f>.70f?Color.rgb(239,196,104):BLUE;
-            if(f>Math.max(sweep,shownRpm/maximum))color=f>=.86f?Color.rgb(79,35,36):Color.rgb(29,43,50);
-            float x=left+i*part,h=40+i*.75f;
-            fill(color);path.reset();path.moveTo(x,139);path.lineTo(x+part-5,139);
-            path.lineTo(x+part+6,139-h);path.lineTo(x+11,139-h);path.close();c.drawPath(path,paint);
+        ribbon(c,false);
+        label(c,"ENGINE RPM",232,103,24,MUTED,225);
+        label(c,revs(),232,165,72,WHITE,240);
+        label(c,velocity(),960,381,287,WHITE,626);
+        label(c,unit(),960,521,31,MUTED,160);
+        label(c,"GEAR",281,313,22,MUTED,135);
+        label(c,gear,281,422,168,WHITE,167);
+        transmission(c,true);
+        label(c,auxName(),1558,310,23,MUTED,320);
+        label(c,auxValue(),1540,395,100,WHITE,233);
+        label(c,auxUnit(),1696,416,25,BLUE,65);
+        meter(c,1393,465,340,aux(),BLUE);
+        label(c,"BATTERY",259,609,22,MUTED,129);
+        meter(c,331,596,320,battery,chargeColor());
+        label(c,percent(battery),711,609,31,WHITE,102);
+        label(c,engine,866,609,27,WHITE,166);
+        label(c,mode,1059,609,27,GREEN,170);
+        label(c,"THROTTLE",1265,609,22,MUTED,152);
+        meter(c,1352,596,290,shownPedal,GREEN);
+        label(c,percent(shownPedal),1700,609,31,WHITE,101);
+    }
+
+    private float roadY(float depth) { return 430+320/(1+depth*.54f); }
+
+    private void highway(Canvas c) {
+        c.save();
+        // Clip the moving grid behind the sill and the two lower readouts.
+        path.rewind();
+        path.moveTo(48,444); path.lineTo(1872,444); path.lineTo(1872,542);
+        path.lineTo(1828,587); path.lineTo(1380,587); path.lineTo(1299,673);
+        path.lineTo(621,673); path.lineTo(540,587); path.lineTo(92,587); path.lineTo(48,542);
+        path.close();
+        c.clipPath(path);
+        for (int side=-1;side<=1;side+=2) {
+            for (int j=0;j<42;j++) {
+                float y = roadY(j+1-road);
+                float edge = side*(y-411)*1.51f;
+                line(c,960+edge,y,960+960*side,y,0xff19569d,1);
+                float far = roadY(j+.46f-road);
+                if (far>674 || j==0) continue;
+                float near = roadY(j-road);
+                float u = (near-411)*1.51f*side, v = (far-411)*1.51f*side;
+                for (int lane=0;lane<2;lane++) {
+                    float k = lane==0 ? 1.12f : 1.85f;
+                    quad(c,960+u*k,near,960+v*k,far,960+v*(k+.046f),far,960+u*(k+.046f),near,
+                            lane==0?ICE:AZURE);
+                }
+            }
         }
-        for(int i=0;i<=maximum/1000;i++)text(c,Integer.toString(i),left+width*i*1000/maximum,177,21,MUTED,medium);
-        line(c,132,207,1788,207,LINE,1);
-        float speedY = 443;
-        float engineY = 292;
-        float modeY = 331;
-        float throttleLabelY = 292;
-        float throttleValueY = 350;
-        float throttleBarY = 374;
-        if (showBoost) {
-            // Slim boost line under the RPM strip — only when turbo is on.
-            textLeft(c,"BOOST",132,236,18,MUTED,normal);
-            float barLeft = 280, barWidth = 1200;
-            bar(c, barLeft, 228, barWidth, 7, shownBoost, BLUE);
-            text(c,"0", barLeft, 258, 16, MUTED, medium);
-            text(c,".5", barLeft + barWidth * 0.5f, 258, 16, MUTED, medium);
-            text(c,"1.0", barLeft + barWidth, 258, 16, MUTED, medium);
-            paint.setTextAlign(Paint.Align.RIGHT);
-            label(c, String.format(java.util.Locale.US, "%.2f BAR", shownBoost), 1788, 236, 22, WHITE, digits);
-            engineY = 312;
-            modeY = 350;
-            throttleLabelY = 312;
-            throttleValueY = 368;
-            throttleBarY = 392;
-            speedY = 460;
+        c.restore();
+    }
+
+    private void future(Canvas c) {
+        highway(c);
+        ribbon(c,true);
+        label(c,revs()+" RPM",960,181,29,ICE,410);
+        label(c,velocity(),960,300,194,WHITE,600);
+        label(c,unit(),960,401,29,WHITE,170);
+        for (int side=-1;side<=1;side+=2) {
+            c.save();
+            c.translate(960,0);
+            c.scale(side,1);
+            float level = swept(side<0 ? shownPedal : aux());
+            for (int i=0;i<26;i++) {
+                float y = 414-7.45f*i, x = 345+(414-y)*.59f;
+                boolean lit = i<Math.round(26*level);
+                if (lit) paint.setShader(wing);
+                quad(c,x,y,x+65,y,x+68,y-5,x+3,y-5,lit?WHITE:0xff254566);
+                paint.setShader(null);
+            }
+            c.restore();
         }
-        text(c,Integer.toString(Math.round(displaySpeed(speed))),960,speedY,236,WHITE,digits);
-        text(c,mph ? "mph" : "km/h",960,speedY+47,30,MUTED,normal);
-        textLeft(c,engine.toUpperCase(java.util.Locale.US),132,engineY,25,WHITE,medium);
-        textLeft(c,mode,132,modeY,21,GREEN,medium);
-        textLeft(c,"THROTTLE",1500,throttleLabelY,19,MUTED,normal);
-        textLeft(c,Math.round(pedal*100)+" %",1500,throttleValueY,44,WHITE,digits);
-        bar(c,1500,throttleBarY,288,8,pedal,GREEN);
-        text(c,Math.round(maximum)+" RPM LIMIT",960,554,19,rpm>=maximum*.86f?RED:MUTED,normal);
-        footer(c);
+        label(c,"THROTTLE",252,265,24,ICE,220);
+        label(c,Integer.toString(Math.round(shownPedal*100)),252,336,91,WHITE,214);
+        label(c,"%",252,395,24,MUTED,80);
+        label(c,auxName(),1668,265,24,ICE,220);
+        label(c,auxValue(),1668,336,84,WHITE,218);
+        label(c,auxUnit(),1668,395,24,MUTED,80);
+        label(c,"BATTERY",237,632,21,WHITE,120);
+        meter(c,304,620,155,battery,battery>=.3f?ICE:chargeColor());
+        label(c,percent(battery),512,632,29,WHITE,92);
+        label(c,engine,1448,632,27,WHITE,148);
+        label(c,mode,1635,632,25,ICE,172);
+        label(c,gear,960,538,99,WHITE,175);
+        label(c,"GEAR",960,604,21,ICE,130);
     }
-    private void footer(Canvas c) {
-        line(c,132,597,1788,597,LINE,1);
-        textLeft(c,"MG4 EXHAUST",132,627,18,MUTED,medium);
-        text(c,style==CLASSIC?"CLASSIC INSTRUMENTS":"DIGITAL INSTRUMENTS",960,627,16,MUTED,normal);
-        paint.setTextAlign(Paint.Align.RIGHT); label(c,"LIVE",1788,627,18,GREEN,medium);
-    }
-    private void bar(Canvas c,float x,float y,float w,float h,float amount,int color) {
-        fill(LINE);c.drawRect(x,y,x+w,y+h,paint);fill(color);c.drawRect(x,y,x+w*Math.max(0,Math.min(1,amount)),y+h,paint);
-    }
-    private void fill(int color){paint.setStyle(Paint.Style.FILL);paint.setColor(color);paint.setShader(null);}
-    private void stroke(int color,float width){paint.setStyle(Paint.Style.STROKE);paint.setColor(color);paint.setStrokeWidth(width);paint.setStrokeCap(Paint.Cap.BUTT);}
-    private void line(Canvas c,float x,float y,float x2,float y2,int color,float width){stroke(color,width);c.drawLine(x,y,x2,y2,paint);}
-    private void arc(Canvas c,float x,float y,float r,float start,float sweep,int color,float width){stroke(color,width);rect.set(x-r,y-r,x+r,y+r);c.drawArc(rect,start,sweep,false,paint);}
-    private void text(Canvas c,String value,float x,float y,float size,int color,Typeface face){paint.setTextAlign(Paint.Align.CENTER);label(c,value,x,y,size,color,face);}
-    private void textLeft(Canvas c,String value,float x,float y,float size,int color,Typeface face){paint.setTextAlign(Paint.Align.LEFT);label(c,value,x,y,size,color,face);}
-    private void label(Canvas c,String value,float x,float y,float size,int color,Typeface face){fill(color);paint.setTextSize(size);paint.setTypeface(face);c.drawText(value,x,y,paint);}
 }

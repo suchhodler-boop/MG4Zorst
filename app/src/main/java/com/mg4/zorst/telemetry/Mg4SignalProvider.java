@@ -12,6 +12,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public final class Mg4SignalProvider {
     private static final String TAG = "MG4ZorstSignals";
+    private static final int BMS_PACK_SOC_DSP = 0x2160f404;
+    private long nextBatteryRead;
+
     private static final int AREA_GLOBAL = 0x01000000;
     private static final int AREA_ZERO = 0;
     private static final int PROP_SPEED = 0x11600207;
@@ -45,6 +48,14 @@ public final class Mg4SignalProvider {
             return SignalState.getSignal();
         }
 
+        long now = SystemClock.elapsedRealtime();
+        if (now >= nextBatteryRead) {
+            nextBatteryRead = now + 5000;
+            Number soc = getNumberProperty(BMS_PACK_SOC_DSP, Float.class, AREA_ZERO);
+            if (!validSoc(soc)) soc = getNumberProperty(BMS_PACK_SOC_DSP, Float.class, AREA_GLOBAL);
+            if (validSoc(soc)) SignalState.updateBattery(soc.floatValue(), now);
+        }
+
         float rawSpeed = readFloat(PROP_SPEED);
         float rawAccelDecel = readFloat(PROP_SENSOR_ACC_PEDAL_POS);
         float rawPowerPercent = readFloat(PROP_SENSOR_DRIVE_EFFICIENCY);
@@ -72,7 +83,6 @@ public final class Mg4SignalProvider {
         float pedal = clamp01(Math.max(0f, accelDecel) / 100f);
         boolean ready = engineState > 0 || gear > 0 || speed > 1f || pedal > 0.02f;
 
-        long now = SystemClock.elapsedRealtime();
         float decelLoad = 0f;
         if (mLastSampleMs > 0 && now > mLastSampleMs) {
             float dt = (now - mLastSampleMs) / 1000f;
@@ -314,6 +324,11 @@ public final class Mg4SignalProvider {
         Long time = mCallbackTimes.get(propId);
         if (value == null || time == null) return null;
         return SystemClock.elapsedRealtime() - time <= FRESH_MS ? value : null;
+    }
+
+    // MG property bridge can return 82.3 as a placeholder when unavailable.
+    private static boolean validSoc(Number soc) {
+        return soc != null && soc.floatValue() >= 0 && soc.floatValue() <= 100 && soc.floatValue() != 82.3f;
     }
 
     private Number getNumberProperty(int propId, Class<?> valueClass, int area) {
