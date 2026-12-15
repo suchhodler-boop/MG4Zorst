@@ -77,6 +77,46 @@ public final class UpdateInstaller extends BroadcastReceiver {
     }
 
     static void install(Context context, File apk, long versionCode) throws IOException {
+        checkStopped();
+        try {
+            installSession(context, apk, versionCode);
+        } catch (IOException | RuntimeException sessionError) {
+            checkStopped();
+            if (Build.VERSION.SDK_INT != 28 || context.checkSelfPermission(
+                    android.Manifest.permission.INSTALL_PACKAGES) != PackageManager.PERMISSION_GRANTED) {
+                throw sessionError;
+            }
+            try {
+                installInternal(context, apk, versionCode);
+            } catch (IOException | RuntimeException error) {
+                String previous = lastFailure(context);
+                String detail = error.toString().replace('\n', ' ');
+                recordFailure(context, previous.replaceFirst("^Update: ", "") + "; pm install: "
+                        + detail.substring(0, Math.min(160, detail.length())));
+                throw error;
+            }
+        }
+    }
+
+    private static void checkStopped() throws IOException {
+        if (SignalState.getSignal().speedKmh > 0) throw new IOException("Vehicle moving");
+    }
+
+    // Some MG firmware requires the explicit internal flag as well as the location hint.
+    private static void requestInternal(PackageInstaller.SessionParams params) {
+        params.setInstallLocation(PackageInfo.INSTALL_LOCATION_INTERNAL_ONLY);
+        if (Build.VERSION.SDK_INT != 28) return;
+        try {
+            final int installInternal = 0x10;
+            java.lang.reflect.Field flags = PackageInstaller.SessionParams.class.getField("installFlags");
+            flags.setInt(params, flags.getInt(params) | installInternal);
+            DiagnosticLogger.log("update", "Requested internal installation");
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            DiagnosticLogger.log("update", "Internal flag unavailable: " + error);
+        }
+    }
+
+    private static void installSession(Context context, File apk, long versionCode) throws IOException {
         String step = "create session";
         int id = -1;
         boolean committed = false;
@@ -86,6 +126,7 @@ public final class UpdateInstaller extends BroadcastReceiver {
                     PackageInstaller.SessionParams.MODE_FULL_INSTALL);
             params.setAppPackageName(context.getPackageName());
             params.setSize(apk.length());
+            requestInternal(params);
             id = installer.createSession(params);
             step = "open session";
             try (PackageInstaller.Session session = installer.openSession(id)) {
@@ -99,7 +140,7 @@ public final class UpdateInstaller extends BroadcastReceiver {
                     session.fsync(out);
                 }
                 step = "check speed";
-                if (SignalState.getSignal().speedKmh > 0) throw new IOException("Vehicle moving");
+                checkStopped();
                 step = "prepare callback";
                 Intent result = new Intent(context, UpdateInstaller.class).setAction(RESULT);
                 PendingIntent callback = PendingIntent.getBroadcast(context, id, result, PendingIntent.FLAG_UPDATE_CURRENT);
@@ -120,6 +161,42 @@ public final class UpdateInstaller extends BroadcastReceiver {
                 pending(context).edit().clear().apply();
                 try { installer.abandonSession(id); }
                 catch (RuntimeException ignored) { }
+            }
+        }
+    }
+
+    // Pie restricts stdin installs to the shell. Pass only the verified private APK.
+    private static void installInternal(Context context, File apk, long versionCode) throws IOException {
+        DiagnosticLogger.log("update", "Retrying internal installation via pm");
+        if (!pending(context).edit().putLong("version", versionCode).remove("session")
+                .putLong("started", SystemClock.elapsedRealtime()).commit()) {
+            pending(context).edit().clear().apply();
+            throw new IOException("Failed to save install state");
+        }
+        boolean success = false;
+        Process process = null;
+        try {
+            checkStopped();
+            process = new ProcessBuilder("/system/bin/pm", "install", "-r", "-f", apk.getAbsolutePath())
+                    .redirectErrorStream(true).start();
+            if (!process.waitFor(60, java.util.concurrent.TimeUnit.SECONDS))
+                throw new IOException("Package manager timed out");
+            byte[] buffer = new byte[1024];
+            String result;
+            try (java.io.InputStream output = process.getInputStream()) {
+                int n = output.read(buffer);
+                result = new String(buffer, 0, Math.max(0, n), java.nio.charset.StandardCharsets.UTF_8).trim();
+            }
+            if (process.exitValue() != 0 || !result.contains("Success"))
+                throw new IOException("exit " + process.exitValue() + ": " + result);
+            success = true;
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Install interrupted", error);
+        } finally {
+            if (!success) {
+                pending(context).edit().clear().apply();
+                if (process != null) process.destroyForcibly();
             }
         }
     }

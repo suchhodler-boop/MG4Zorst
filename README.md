@@ -4,24 +4,26 @@ MG4Zorst generates engine sound in real time on the MG4 head unit (Android 9 / A
 The sound follows your accelerator input, road speed, engine load and regenerative
 braking. Choose from 18 engine profiles and three instrument layouts.
 
-[Download the latest release: v0.2.14](https://github.com/suchhodler-boop/MG4Zorst/releases/latest)
+[Download the latest release: v0.2.15](https://github.com/suchhodler-boop/MG4Zorst/releases/latest)
 
-**Updating from v0.2.12 or v0.2.13?** Use **Save APK** and open the file in Downloads,
-or use MG4 Install. **Update now** can fail on some head units. Do not uninstall first.
+**Updating from v0.2.13?** Use **Save APK** and open the file in Downloads,
+or use MG4 Install. Do not use **Update now**.
 
-**Updating from v0.2.11 or earlier?** Use MG4 Install or download the signed APK
-in a browser and install it over the existing app. Both in-app update buttons
-can fail verification on Android 9.
+**Updating from an earlier version?** Use MG4 Install or manually download the
+signed APK from GitHub in a browser and open it. Install over your existing app.
+Do not uninstall first. The new updater takes effect after v0.2.15 is installed.
 
 ![Futuristic dashboard with a blue RPM ribbon, animated road, battery, gear, speed, throttle and boost](docs/screenshots/futuristic.png)
 
-## What's new in 0.2.14
+## What's new in 0.2.15
 
-If direct installation cannot start during a future update, open Android's installer
+Future updates request internal storage explicitly. On Android 9, if the install
+session cannot start or be submitted, the app can retry through Android's package manager.
+If direct installation cannot start, open Android's installer
 where available or save the verified APK to Downloads without downloading it again.
 **Diagnostics** now shows the last installation failure even when logging is off.
 
-[Release notes](https://github.com/suchhodler-boop/MG4Zorst/releases/tag/v0.2.14)
+[Release notes](https://github.com/suchhodler-boop/MG4Zorst/releases/tag/v0.2.15)
 
 ## Version 0.2.13
 
@@ -229,7 +231,7 @@ Use the Android SDK with platform 28 and a compatible JDK:
 .\tools\sign_release.ps1
 ```
 
-Output: `app/build/outputs/apk/release/MG4Zorst-0.2.14-platform-signed.apk`.
+Output: `app/build/outputs/apk/release/MG4Zorst-0.2.15-platform-signed.apk`.
 The release uses the existing platform key and v1 signing for the MG head unit.
 The APK does not package engine WAV/RAW banks or a native engine-sim core.
 
