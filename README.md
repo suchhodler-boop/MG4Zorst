@@ -4,15 +4,26 @@ MG4Zorst generates engine sound in real time on the MG4 head unit (Android 9 / A
 The sound follows your accelerator input, road speed, engine load and regenerative
 braking. Choose from 18 engine profiles and three instrument layouts.
 
-[Download the latest release: v0.2.13](https://github.com/suchhodler-boop/MG4Zorst/releases/latest)
+[Download the latest release: v0.2.14](https://github.com/suchhodler-boop/MG4Zorst/releases/latest)
+
+**Updating from v0.2.12 or v0.2.13?** Use **Save APK** and open the file in Downloads,
+or use MG4 Install. **Update now** can fail on some head units. Do not uninstall first.
 
 **Updating from v0.2.11 or earlier?** Use MG4 Install or download the signed APK
 in a browser and install it over the existing app. Both in-app update buttons
-can fail verification on Android 9. From v0.2.12, use **Check for Update**.
+can fail verification on Android 9.
 
 ![Futuristic dashboard with a blue RPM ribbon, animated road, battery, gear, speed, throttle and boost](docs/screenshots/futuristic.png)
 
-## What's new in 0.2.13
+## What's new in 0.2.14
+
+If direct installation cannot start during a future update, open Android's installer
+where available or save the verified APK to Downloads without downloading it again.
+**Diagnostics** now shows the last installation failure even when logging is off.
+
+[Release notes](https://github.com/suchhodler-boop/MG4Zorst/releases/tag/v0.2.14)
+
+## Version 0.2.13
 
 - Fixed a bug where **Auto start drive** could remain checked but stop monitoring after an external update. Monitoring now resumes after updates and when you reopen the app.
 - Added support for quick boot. Selecting Drive or Reverse starts the sound, and returning to Park stops it when **Auto start drive** is enabled.
@@ -218,7 +229,7 @@ Use the Android SDK with platform 28 and a compatible JDK:
 .\tools\sign_release.ps1
 ```
 
-Output: `app/build/outputs/apk/release/MG4Zorst-0.2.13-platform-signed.apk`.
+Output: `app/build/outputs/apk/release/MG4Zorst-0.2.14-platform-signed.apk`.
 The release uses the existing platform key and v1 signing for the MG head unit.
 The APK does not package engine WAV/RAW banks or a native engine-sim core.
 

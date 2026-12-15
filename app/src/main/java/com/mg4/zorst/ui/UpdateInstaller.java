@@ -65,36 +65,61 @@ public final class UpdateInstaller extends BroadcastReceiver {
         return next.getLongVersionCode();
     }
 
+    static String lastFailure(Context context) {
+        return context.getSharedPreferences("update_diagnostic", 0).getString("failure", "");
+    }
+
+    static void recordFailure(Context context, String reason) {
+        String detail = "Update: " + reason;
+        DiagnosticLogger.log("update", detail);
+        context.getSharedPreferences("update_diagnostic", 0).edit()
+                .putString("failure", detail.substring(0, Math.min(300, detail.length()))).apply();
+    }
+
     static void install(Context context, File apk, long versionCode) throws IOException {
-        PackageInstaller installer = context.getPackageManager().getPackageInstaller();
-        PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
-                PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-        params.setAppPackageName(context.getPackageName());
-        params.setSize(apk.length());
-        int id = installer.createSession(params);
+        String step = "create session";
+        int id = -1;
         boolean committed = false;
-        try (PackageInstaller.Session session = installer.openSession(id)) {
-            try (FileInputStream in = new FileInputStream(apk);
-                 OutputStream out = session.openWrite("base.apk", 0, apk.length())) {
-                byte[] buffer = new byte[32768];
-                int n;
-                while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
-                session.fsync(out);
+        PackageInstaller installer = context.getPackageManager().getPackageInstaller();
+        try {
+            PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
+                    PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            params.setAppPackageName(context.getPackageName());
+            params.setSize(apk.length());
+            id = installer.createSession(params);
+            step = "open session";
+            try (PackageInstaller.Session session = installer.openSession(id)) {
+                step = "write APK";
+                try (FileInputStream in = new FileInputStream(apk);
+                     OutputStream out = session.openWrite("base.apk", 0, apk.length())) {
+                    byte[] buffer = new byte[32768];
+                    int n;
+                    while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+                    step = "sync APK";
+                    session.fsync(out);
+                }
+                step = "check speed";
+                if (SignalState.getSignal().speedKmh > 0) throw new IOException("Vehicle moving");
+                step = "prepare callback";
+                Intent result = new Intent(context, UpdateInstaller.class).setAction(RESULT);
+                PendingIntent callback = PendingIntent.getBroadcast(context, id, result, PendingIntent.FLAG_UPDATE_CURRENT);
+                if (!pending(context).edit().putLong("version", versionCode).putInt("session", id)
+                        .putLong("started", SystemClock.elapsedRealtime()).commit()) {
+                    throw new IOException("Failed to save install state");
+                }
+                step = "commit session";
+                session.commit(callback.getIntentSender());
+                committed = true;
             }
-            if (SignalState.getSignal().speedKmh > 0) throw new IOException("Vehicle moving");
-            // Android fills status and possibly the system confirmation intent into this explicit callback.
-            Intent result = new Intent(context, UpdateInstaller.class).setAction(RESULT);
-            PendingIntent callback = PendingIntent.getBroadcast(context, id, result, PendingIntent.FLAG_UPDATE_CURRENT);
-            if (!pending(context).edit().putLong("version", versionCode).putInt("session", id)
-                    .putLong("started", SystemClock.elapsedRealtime()).commit()) {
-                throw new IOException("Failed to save install state");
-            }
-            session.commit(callback.getIntentSender());
-            committed = true;
+        } catch (IOException | RuntimeException error) {
+            if (committed) return; // A close error must not launch another installation.
+            recordFailure(context, step + ": " + error);
+            throw error;
         } finally {
-            if (!committed) {
+            if (!committed && id >= 0) {
                 pending(context).edit().clear().apply();
-                installer.abandonSession(id);
+                try { installer.abandonSession(id); }
+                catch (RuntimeException ignored) { }
             }
         }
     }
@@ -102,6 +127,8 @@ public final class UpdateInstaller extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent result) {
         // External installers replace the process too, but have no pending session here.
         if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(result.getAction())) {
+            context.getSharedPreferences("update_diagnostic", 0).edit().clear().apply();
+            VerifiedUpdateProvider.clear(context);
             EngineConfig.load(context);
             ZorstService.ensureMonitoring(context, "package replaced");
         }
@@ -156,6 +183,9 @@ public final class UpdateInstaller extends BroadcastReceiver {
             } catch (RuntimeException ignored) { }
         }
         state.edit().clear().apply();
+        if (status != PackageInstaller.STATUS_FAILURE_ABORTED) {
+            recordFailure(context, "installer status " + status + ": " + result.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
+        }
         toast(context, status == PackageInstaller.STATUS_FAILURE_ABORTED ? "Update cancelled"
                 : status == PackageInstaller.STATUS_FAILURE_STORAGE ? "Not enough space to install update"
                 : "Install failed. Use Check for Update > Save APK to install manually.");
