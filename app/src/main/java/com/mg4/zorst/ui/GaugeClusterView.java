@@ -19,11 +19,12 @@ public final class GaugeClusterView extends View {
     public static final int CLASSIC = 0, DIGITAL = 1, FUTURISTIC = 2;
     private long introStart;
     private float intro = 1, sweep, road, shownPedal;
+    private float frameSeconds = 1f / 60, speedScale = 1;
 
     public void startSequence() {
         lastFrame = 0;
         introStart = speed == 0 && android.animation.ValueAnimator.areAnimatorsEnabled()
-                ? System.nanoTime() : 0;
+                ? android.os.SystemClock.uptimeMillis() : 0;
         invalidate();
     }
     private static final int WHITE = Color.rgb(237,243,245), MUTED = Color.rgb(143,158,166);
@@ -42,11 +43,18 @@ public final class GaugeClusterView extends View {
         invalidate();
     }
 
-    private float displaySpeed(float kmh) { return mph ? kmh / 1.609344f : kmh; }
+    public void setSpeedCorrection(int halfPercent) {
+        speedScale = 1 + Math.max(0, Math.min(10, halfPercent)) * .005f;
+        invalidate();
+    }
+
+    private float displaySpeed(float kmh) {
+        return kmh * speedScale / (mph ? 1.609344f : 1);
+    }
     private String gear = "P", engine = "Inline 4 Hot Hatch", mode = "NORMAL";
     private long lastFrame;
 
-    public GaugeClusterView(Context context) { super(context); setLayerType(View.LAYER_TYPE_HARDWARE, null); }
+    public GaugeClusterView(Context context) { super(context); }
     public void setStyle(int value) {
         int next = value == DIGITAL || value == FUTURISTIC ? value : CLASSIC;
         if (next != style) face = null;
@@ -69,7 +77,7 @@ public final class GaugeClusterView extends View {
         String desc = "Speed " + Math.round(displaySpeed(this.speed))
                 + (mph ? " miles per hour, " : " kilometres per hour, ")
                 + Math.round(this.rpm) + " RPM, gear " + gear;
-        if (showBoost) desc += ", boost " + String.format(java.util.Locale.US, "%.2f", this.boost) + " bar";
+        if (showBoost) desc += ", boost " + decimalBar(Math.round(100*this.boost)) + " bar";
         setContentDescription(desc);
         if (isShown()) postInvalidateOnAnimation();
     }
@@ -77,15 +85,16 @@ public final class GaugeClusterView extends View {
 
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        long now = System.nanoTime();
-        boolean reset = lastFrame == 0 || now-lastFrame > 300000000L;
-        float dt = reset ? 0 : Math.min(0.1f,(now-lastFrame)/1e9f);
+        // Use the display frame timestamp, not when a busy UI thread reached onDraw.
+        long now = getDrawingTime();
+        boolean reset = lastFrame == 0 || now-lastFrame > 1000;
+        float dt = reset ? 0 : Math.max(0, now-lastFrame) * .001f;
         lastFrame = now;
         if (speed > 0 && introStart != 0) {
             introStart = 0;
             reset = true;
         }
-        intro = introStart == 0 ? 1 : Math.min(1,(now-introStart)/1.2e9f);
+        intro = introStart == 0 ? 1 : clamp((now-introStart)/1200f);
         if (intro == 1) introStart = 0;
         sweep = intro == 1 ? 0 : .5f - .5f*(float)Math.cos(2*Math.PI*intro);
         float k = reset ? 1 : 1 - (float)Math.exp(-dt/.085f);
@@ -94,8 +103,15 @@ public final class GaugeClusterView extends View {
         shownPedal += (pedal-shownPedal)*k;
         if (style == FUTURISTIC && speed > 0) {
             // Six metres per stripe, easing into the faster highway perspective.
-            float u = clamp((speed - 25) / 75);
-            road = (road + dt * speed / 21.6f * (1 + u*u*(3 - 2*u))) % 1;
+            float u = clamp((shownSpeed - 25) / 75);
+            float rate = shownSpeed / 21.6f * (1 + u*u*(3 - 2*u));
+            // Avoid wagon-wheel reversal: keep at least four frames per stripe
+            // on slower hardware and never skip half a stripe after a stall.
+            if (dt > 0) {
+                frameSeconds += .15f * (Math.min(.5f,dt) - frameSeconds);
+                float step = dt * Math.min(rate, .25f / frameSeconds);
+                road = (road + Math.min(.30f,step)) % 1;
+            }
         }
         canvas.drawColor(0xff080c0f);
         float scale = Math.min(getWidth()/1920f, getHeight()/720f);
@@ -158,7 +174,9 @@ public final class GaugeClusterView extends View {
     private float aux() { return showBoost ? shownBoost : Math.abs(power); }
     private String auxValue() {
         int n = Math.round(100*aux());
-        if (!showBoost) return Integer.toString(n);
+        return showBoost ? decimalBar(n) : Integer.toString(n);
+    }
+    private String decimalBar(int n) {
         return n==100 ? "1.00" : (n<10 ? "0.0" : "0.") + n;
     }
 
@@ -321,18 +339,52 @@ public final class GaugeClusterView extends View {
         return 77+57*u*u;
     }
 
+    // Cache both brightness states once. Rectangular splits fall in the gaps
+    // between segments, so changing the levels needs no path tessellation.
+    private Bitmap barsOff, barsOn;
+    private final android.graphics.Rect crop = new android.graphics.Rect();
+
+    private Bitmap renderBars(boolean lit) {
+        Bitmap bitmap = Bitmap.createBitmap(1680, 200, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bitmap);
+        c.translate(-222,-76);
+        for (int i=0;i<98;i++) {
+            int x = 222+15*i;
+            float y = curve(x), end = curve(x+12);
+            int color = i>=84 ? (lit?0xffff584b:0xffb42c37) : lit?ICE:0xff1e426c;
+            quad(c,x,y,x+12,end,x+12,end+30,x,y+30,color);
+        }
+        c.translate(1347,-143);
+        if (lit) paint.setShader(wing);
+        for (int i=0;i<26;i++) {
+            float y = 414-7.45f*i, x = 345+(414-y)*.59f;
+            quad(c,x,y,x+65,y,x+68,y-5,x+3,y-5,lit?WHITE:0xff254566);
+        }
+        paint.setShader(null);
+        return bitmap;
+    }
+
+    private void bars(Canvas c,Bitmap bitmap,int l,int t,int r,int b,int dx,int dy) {
+        if (l>=r || t>=b) return;
+        crop.set(l,t,r,b);
+        rect.set(l+dx,t+dy,r+dx,b+dy);
+        c.drawBitmap(bitmap,crop,rect,null);
+    }
+
     private void ribbon(Canvas c,boolean curved) {
-        int count = curved ? 98 : 70;
         float level = swept(clamp(shownRpm/maximum));
-        for (int i=0;i<count;i++) {
-            boolean hot = i>=count*6/7;
-            boolean lit = i<Math.round(count*level);
-            int color = hot ? (lit ? 0xffff584b : 0xffb42c37) : lit ? ICE : curved ? 0xff1e426c : LINE;
-            if (curved) {
-                int x = 222+15*i;
-                float y = curve(x), end = curve(x+12);
-                quad(c,x,y,x+12,end,x+12,end+30,x,y+30,color);
-            } else {
+        if (curved) {
+            if (barsOff == null) {
+                barsOff = renderBars(false);
+                barsOn = renderBars(true);
+            }
+            int split = 15*Math.round(98*level);
+            bars(c,barsOn,0,0,split,92,222,76);
+            bars(c,barsOff,split,0,1470,92,222,76);
+        } else {
+            for (int i=0;i<70;i++) {
+                boolean hot = i>=60, lit = i<Math.round(70*level);
+                int color = hot ? (lit ? 0xffff584b : 0xffb42c37) : lit ? ICE : LINE;
                 float x = 389+20*i, y = 137-.94f*i, dx = (173-y)*.21f;
                 if (lit && !hot) paint.setShader(revBand);
                 quad(c,x,173,x+17,173,x+17+dx,y,x+dx,y,color);
@@ -372,32 +424,52 @@ public final class GaugeClusterView extends View {
 
     private float roadY(float depth) { return 430+320/(1+depth*.54f); }
 
+    private final float[] grid = new float[16*8];
+    private final Path roadWindow = new Path();
+
     private void highway(Canvas c) {
+        if (roadWindow.isEmpty()) {
+            roadWindow.moveTo(48,444); roadWindow.lineTo(1872,444); roadWindow.lineTo(1872,542);
+            roadWindow.lineTo(1828,587); roadWindow.lineTo(1380,587); roadWindow.lineTo(1299,673);
+            roadWindow.lineTo(621,673); roadWindow.lineTo(540,587); roadWindow.lineTo(92,587);
+            roadWindow.close();
+        }
         c.save();
-        // Clip the moving grid behind the sill and the two lower readouts.
-        path.rewind();
-        path.moveTo(48,444); path.lineTo(1872,444); path.lineTo(1872,542);
-        path.lineTo(1828,587); path.lineTo(1380,587); path.lineTo(1299,673);
-        path.lineTo(621,673); path.lineTo(540,587); path.lineTo(92,587); path.lineTo(48,542);
-        path.close();
-        c.clipPath(path);
-        for (int side=-1;side<=1;side+=2) {
-            for (int j=0;j<42;j++) {
-                float y = roadY(j+1-road);
-                float edge = side*(y-411)*1.51f;
-                line(c,960+edge,y,960+960*side,y,0xff19569d,1);
-                float far = roadY(j+.46f-road);
-                if (far>674 || j==0) continue;
-                float near = roadY(j-road);
-                float u = (near-411)*1.51f*side, v = (far-411)*1.51f*side;
-                for (int lane=0;lane<2;lane++) {
-                    float k = lane==0 ? 1.12f : 1.85f;
-                    quad(c,960+u*k,near,960+v*k,far,960+v*(k+.046f),far,960+u*(k+.046f),near,
-                            lane==0?ICE:AZURE);
-                }
+        c.clipPath(roadWindow);
+        int n = 0;
+        // Mirror the projection and batch horizontal grid lines. Fade stripes
+        // near the horizon before adjacent lines fall below two pixels.
+        for (int j=1;j<=16;j++) {
+            float near = roadY(j-road);
+            float edge = (near-411)*1.51f;
+            if (near <= 674) {
+                grid[n++]=0; grid[n++]=near; grid[n++]=960-edge; grid[n++]=near;
+                grid[n++]=960+edge; grid[n++]=near; grid[n++]=1920; grid[n++]=near;
+            }
+        }
+        fill(0xff19569d);
+        paint.setStrokeWidth(1);
+        c.drawLines(grid,0,n,paint);
+        for (int j=1;j<=16;j++) {
+            float far = roadY(j+.46f-road);
+            if (far>674) continue;
+            float near = roadY(j-road);
+            float u = (near-411)*1.51f, v = (far-411)*1.51f;
+            int alpha = Math.round(255*clamp((far-462)/28));
+            for (int side=-1;side<=1;side+=2) {
+                stripe(c,near,far,u*side,v*side,1.12f,ICE,alpha);
+                stripe(c,near,far,u*side,v*side,1.85f,AZURE,alpha);
             }
         }
         c.restore();
+    }
+
+    private void stripe(Canvas c,float near,float far,float u,float v,float k,int color,int alpha) {
+        if (alpha == 0) return;
+        // Use a single antialiased stroke per mark instead of a dynamic path.
+        float center = k+.023f;
+        float width = Math.abs(u+v)*.023f / (float)Math.sqrt(1+2.2801f*center*center);
+        line(c,960+u*center,near,960+v*center,far,(color & 0xffffff) | (alpha << 24),width);
     }
 
     private void future(Canvas c) {
@@ -411,13 +483,9 @@ public final class GaugeClusterView extends View {
             c.translate(960,0);
             c.scale(side,1);
             float level = swept(side<0 ? shownPedal : aux());
-            for (int i=0;i<26;i++) {
-                float y = 414-7.45f*i, x = 345+(414-y)*.59f;
-                boolean lit = i<Math.round(26*level);
-                if (lit) paint.setShader(wing);
-                quad(c,x,y,x+65,y,x+68,y-5,x+3,y-5,lit?WHITE:0xff254566);
-                paint.setShader(null);
-            }
+            int split = Math.round(196-7.45f*Math.round(level*26));
+            bars(c,barsOff,1470,0,1680,split,-1125,219);
+            bars(c,barsOn,1470,split,1680,200,-1125,219);
             c.restore();
         }
         label(c,"THROTTLE",252,265,24,ICE,220);
