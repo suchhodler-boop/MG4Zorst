@@ -1,6 +1,18 @@
 package com.mg4.zorst.telemetry;
 
 public final class SignalState {
+    private static volatile float battery = -1;
+    private static volatile long batteryTime;
+
+    static void updateBattery(float percent, long now) {
+        battery = percent;
+        batteryTime = now;
+    }
+
+    public static float batteryPercent() {
+        return android.os.SystemClock.elapsedRealtime() - batteryTime > 30000 ? -1 : battery;
+    }
+
     public static final int AUDIO_ROUTE_NOTIFICATION = 0;
     public static final int AUDIO_ROUTE_ALARM = 1;
     public static final int AUDIO_ROUTE_ASSISTANCE = 2;

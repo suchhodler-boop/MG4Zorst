@@ -59,7 +59,7 @@ import java.util.Locale;
 public final class MainActivity extends Activity {
     private static final int REQUEST_WRITE_STORAGE_FOR_UPDATE = 41;
     private static final int REQUEST_WRITE_STORAGE_FOR_LOG = 42;
-    private static final String FALLBACK_VERSION = "0.2.10";
+    private static final String FALLBACK_VERSION = "0.2.11";
     private static final java.util.concurrent.atomic.AtomicBoolean updating = new java.util.concurrent.atomic.AtomicBoolean();
     private static final String PUBLISHED_VERSION_PREFIX = "Published version: ";
     private static final String RELEASES_LATEST_URL = "https://api.github.com/repos/suchhodler-boop/MG4Zorst/releases/latest";
@@ -322,9 +322,8 @@ public final class MainActivity extends Activity {
         return root;
     }
 
-    private LinearLayout buildGaugeLayout() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
+    private FrameLayout buildGaugeLayout() {
+        FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(BG);
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
@@ -351,8 +350,8 @@ public final class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams unitSize = new LinearLayout.LayoutParams(144, 52);
         unitSize.rightMargin = 24;
-        mGaugeControls = new LinearLayout(this);
-        mGaugeControls.addView(units, unitSize);
+        LinearLayout controls = new LinearLayout(this);
+        controls.addView(units, unitSize);
         String[] styles = DASHES;
         Button[] choices = dashChoices = new Button[styles.length];
         for (int i = 0; i < styles.length; i++) {
@@ -361,11 +360,13 @@ public final class MainActivity extends Activity {
             choices[i].setOnClickListener(v -> selectDashboardStyle(choice, choices));
             LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(180, 52);
             size.leftMargin = i == 0 ? 0 : 12;
-            mGaugeControls.addView(choices[i], size);
+            controls.addView(choices[i], size);
         }
-        toolbar.addView(mGaugeControls, new LinearLayout.LayoutParams(-2, 52));
-        root.addView(toolbar, new LinearLayout.LayoutParams(-1, 64));
-        root.addView(mCluster, new LinearLayout.LayoutParams(-1, 0, 1));
+        toolbar.addView(controls, new LinearLayout.LayoutParams(-2, 52));
+        mGaugeControls = toolbar;
+        toolbar.setBackgroundColor(0xea080c10);
+        root.addView(mCluster, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(toolbar, new FrameLayout.LayoutParams(-1, 64));
         return root;
     }
 
@@ -1577,6 +1578,7 @@ public final class MainActivity extends Activity {
         if (mCluster != null && mShowingGaugePage) {
             DriveSignal signal = SignalState.getSignal();
             boolean showBoost = EngineConfig.supportsTurbo(config.engineLayout) && config.inductionMode != EngineConfig.NONE;
+            mCluster.setEnergy(SignalState.batteryPercent(), signal.powerSigned);
             mCluster.setValues(rpm, maxRpm, signal.speedKmh, signal.throttle01,
                     displayGear(config), EngineConfig.engineName(config.engineLayout),
                     signal.driveMode < 0 ? (mManualMode ? "TEST" : "DRIVE MODE --") : SignalState.driveModeName(signal.driveMode),
