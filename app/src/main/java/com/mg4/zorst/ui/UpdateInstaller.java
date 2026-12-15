@@ -100,6 +100,11 @@ public final class UpdateInstaller extends BroadcastReceiver {
     }
 
     @Override public void onReceive(Context context, Intent result) {
+        // External installers replace the process too, but have no pending session here.
+        if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(result.getAction())) {
+            EngineConfig.load(context);
+            ZorstService.ensureMonitoring(context, "package replaced");
+        }
         SharedPreferences state = pending(context);
         if (!active(context)) return;
         if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(result.getAction())) {
@@ -108,16 +113,6 @@ public final class UpdateInstaller extends BroadcastReceiver {
                         .getLongVersionCode();
                 if (installed != state.getLong("version", -1)) return;
                 state.edit().clear().apply();
-                EngineConfig.load(context);
-                EngineConfig.Snapshot settings = EngineConfig.snapshot();
-                if (settings.autoStartOn || settings.autoStartDrive) {
-                    try {
-                        context.startForegroundService(new Intent(context, ZorstService.class)
-                                .setAction(ZorstService.ACTION_MONITOR));
-                    } catch (RuntimeException error) {
-                        DiagnosticLogger.log("update", "Monitor restart failed: " + error);
-                    }
-                }
                 Intent open = new Intent(context, MainActivity.class)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
                 if (Build.VERSION.SDK_INT == 28) {
