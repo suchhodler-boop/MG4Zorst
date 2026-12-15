@@ -1,7 +1,11 @@
-## What's new since v0.2.10
+## IMPORTANT: Use MG4 Install or install the APK manually
 
-- Redesigned the Classic, Digital and Futuristic dashboards with full-screen surrounds and retained the startup animations.
-- Added a battery gauge to all three dashboards. It shows --% when the head unit does not provide a reading. Vehicle verification is pending.
-- Engines without forced induction now show power or regeneration in place of boost.
-- The Futuristic road moves faster at highway speeds.
-- Tap the dashboard to reveal the style and km/h or mph controls.
+On Android 9, skip both Update now and Save APK in v0.2.11 and earlier. Both can fail verification.
+
+Use MG4 Install or download MG4Zorst-0.2.12-platform-signed.apk from this GitHub release in a browser and open it to update. Do not uninstall the existing app first.
+
+## What's new since v0.2.11
+
+- Fixed Android 9 signature verification for future in-app updates and added clearer verification errors.
+- Improved Futuristic road animation on slower displays and after dropped frames.
+- Added optional dashboard speed calibration. Tap the dashboard, then Speed: Raw to adjust in 0.5% steps. This changes the displayed speed only, not engine sounds or gear shifts.

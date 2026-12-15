@@ -43,16 +43,25 @@ public final class UpdateInstaller extends BroadcastReceiver {
 
     static long verify(Context context, File apk, String version) throws Exception {
         PackageManager pm = context.getPackageManager();
+        // Android 9 needs GET_SIGNATURES to collect archive certificates. Still
+        // compare the actual current signers via SigningInfo, never legacy history.
         int flags = PackageManager.GET_SIGNING_CERTIFICATES;
+        if (Build.VERSION.SDK_INT == 28) flags |= PackageManager.GET_SIGNATURES;
         PackageInfo current = pm.getPackageInfo(context.getPackageName(), flags);
         PackageInfo next = pm.getPackageArchiveInfo(apk.getAbsolutePath(), flags);
-        if (next == null || !current.packageName.equals(next.packageName)
-                || !version.equals(next.versionName) || next.getLongVersionCode() <= current.getLongVersionCode()
-                || !java.util.Objects.equals(current.sharedUserId, next.sharedUserId)
-                || current.signingInfo == null || next.signingInfo == null
-                || !Arrays.equals(current.signingInfo.getApkContentsSigners(), next.signingInfo.getApkContentsSigners())) {
-            throw new SecurityException("Unexpected package, version, shared UID or signer");
-        }
+        if (next == null) throw new SecurityException("Cannot read APK");
+        if (!current.packageName.equals(next.packageName)) throw new SecurityException("Wrong package");
+        if (!version.equals(next.versionName)) throw new SecurityException("Release version mismatch");
+        if (next.getLongVersionCode() <= current.getLongVersionCode())
+            throw new SecurityException("Version code is not newer");
+        if (!java.util.Objects.equals(current.sharedUserId, next.sharedUserId))
+            throw new SecurityException("System UID mismatch");
+        if (current.signingInfo == null || next.signingInfo == null)
+            throw new SecurityException("Missing signing information");
+        android.content.pm.Signature[] installed = current.signingInfo.getApkContentsSigners();
+        android.content.pm.Signature[] downloaded = next.signingInfo.getApkContentsSigners();
+        if (installed == null || installed.length == 0 || !Arrays.equals(installed, downloaded))
+            throw new SecurityException("APK signer mismatch");
         return next.getLongVersionCode();
     }
 

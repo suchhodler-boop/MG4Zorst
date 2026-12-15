@@ -59,7 +59,7 @@ import java.util.Locale;
 public final class MainActivity extends Activity {
     private static final int REQUEST_WRITE_STORAGE_FOR_UPDATE = 41;
     private static final int REQUEST_WRITE_STORAGE_FOR_LOG = 42;
-    private static final String FALLBACK_VERSION = "0.2.11";
+    private static final String FALLBACK_VERSION = "0.2.12";
     private static final java.util.concurrent.atomic.AtomicBoolean updating = new java.util.concurrent.atomic.AtomicBoolean();
     private static final String PUBLISHED_VERSION_PREFIX = "Published version: ";
     private static final String RELEASES_LATEST_URL = "https://api.github.com/repos/suchhodler-boop/MG4Zorst/releases/latest";
@@ -351,6 +351,13 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams unitSize = new LinearLayout.LayoutParams(144, 52);
         unitSize.rightMargin = 24;
         LinearLayout controls = new LinearLayout(this);
+        int correction = dashboard.getInt("speed_half_percent", 0);
+        mCluster.setSpeedCorrection(correction);
+        Button calibration = optionButton(speedCorrectionLabel(correction), false);
+        calibration.setOnClickListener(v -> showSpeedCalibration(calibration, dashboard));
+        LinearLayout.LayoutParams calibrationSize = new LinearLayout.LayoutParams(194, 52);
+        calibrationSize.rightMargin = 12;
+        controls.addView(calibration, calibrationSize);
         controls.addView(units, unitSize);
         String[] styles = DASHES;
         Button[] choices = dashChoices = new Button[styles.length];
@@ -368,6 +375,45 @@ public final class MainActivity extends Activity {
         root.addView(mCluster, new FrameLayout.LayoutParams(-1, -1));
         root.addView(toolbar, new FrameLayout.LayoutParams(-1, 64));
         return root;
+    }
+
+    private String speedCorrectionLabel(int steps) {
+        return steps == 0 ? "Speed: Raw" : String.format(Locale.US, "Speed: +%.1f%%", steps * .5f);
+    }
+
+    private void showSpeedCalibration(Button button, android.content.SharedPreferences dashboard) {
+        Dialog dialog = settingsDialog();
+        LinearLayout panel = dialogPanel("SPEED CALIBRATION", "Dashboard only  /  0% uses vehicle speed");
+        LinearLayout row = new LinearLayout(this);
+        Button down = actionButton("-");
+        Button up = actionButton("+");
+        TextView value = label("", 24, TEXT);
+        value.setGravity(Gravity.CENTER);
+        row.addView(down, new LinearLayout.LayoutParams(100, 64));
+        row.addView(value, new LinearLayout.LayoutParams(0, 64, 1));
+        row.addView(up, new LinearLayout.LayoutParams(100, 64));
+        panel.addView(row, matchWrap());
+        Button reset = actionButton("Use raw speed");
+        panel.addView(reset, centeredButtonParams());
+        Runnable refresh = () -> {
+            int steps = dashboard.getInt("speed_half_percent", 0);
+            value.setText(speedCorrectionLabel(steps));
+            button.setText(value.getText());
+            down.setEnabled(steps > 0);
+            up.setEnabled(steps < 10);
+            mCluster.setSpeedCorrection(steps);
+        };
+        View.OnClickListener change = v -> {
+            int steps = dashboard.getInt("speed_half_percent", 0);
+            int next = v == reset ? 0 : steps + (v == up ? 1 : -1);
+            dashboard.edit().putInt("speed_half_percent", Math.max(0, Math.min(10, next))).apply();
+            refresh.run();
+        };
+        down.setOnClickListener(change);
+        up.setOnClickListener(change);
+        reset.setOnClickListener(change);
+        refresh.run();
+        showDialog(dialog, panel, 610);
     }
 
     private void selectDashboardStyle(int style, Button[] choices) {
@@ -1557,21 +1603,24 @@ public final class MainActivity extends Activity {
         EngineConfig.Snapshot config = EngineConfig.snapshot();
         int style = config.dashboardStyle < 0 ? baseDashboard : config.dashboardStyle;
         if (mCluster != null && dashChoices != null && mCluster.getStyle() != style) displayStyle(style, dashChoices);
-        if (mCurrentEngine != null) {
-            mCurrentEngine.setText(EngineConfig.engineName(config.engineLayout));
-            String aspiration = !EngineConfig.supportsTurbo(config.engineLayout) ? "No turbo"
-                    : config.inductionMode == EngineConfig.SUPERCHARGER ? "Supercharged" : config.turbo ? "Turbo" : "Naturally aspirated";
-            mEngineSummary.setText(config.maxRpm + " RPM limit  /  " + aspiration + (config.profileIndex < 0 ? "" : "  /  " + PROFILES[config.profileIndex] + " profile"));
-        }
         mRunning = ZorstService.playing();
         if (mRunning) mManualMode = ZorstService.testing();
         ControlReceiver.publish(this, config, false);
-        String mode = mRunning ? (mManualMode ? "Running - test" : "Running - car") : "Stopped";
-        if (config.autoStartDrive) mode += " / auto drive";
-        else if (config.autoStartOn) mode += " / auto on";
-        mStatus.setText(mode);
-        if (mTelemetry != null) {
-            mTelemetry.setText(SignalState.getTelemetryStatus());
+        if (!mShowingGaugePage) {
+            if (mCurrentEngine != null) {
+                mCurrentEngine.setText(EngineConfig.engineName(config.engineLayout));
+                String aspiration = !EngineConfig.supportsTurbo(config.engineLayout) ? "No turbo"
+                        : config.inductionMode == EngineConfig.SUPERCHARGER ? "Supercharged" : config.turbo ? "Turbo" : "Naturally aspirated";
+                mEngineSummary.setText(config.maxRpm + " RPM limit  /  " + aspiration + (config.profileIndex < 0 ? "" : "  /  " + PROFILES[config.profileIndex] + " profile"));
+            }
+            String mode = mRunning ? (mManualMode ? "Running - test" : "Running - car") : "Stopped";
+            if (config.autoStartDrive) mode += " / auto drive";
+            else if (config.autoStartOn) mode += " / auto on";
+            mStatus.setText(mode);
+            if (mTelemetry != null) {
+                mTelemetry.setText(SignalState.getTelemetryStatus());
+            }
+            return;
         }
         float rpm = SignalState.getAudioRpm();
         int maxRpm = Math.max(3000, config.maxRpm);
@@ -1598,7 +1647,7 @@ public final class MainActivity extends Activity {
         if (config.gearMode == 0) {
             return "D";
         }
-        return String.format(Locale.US, "%d", Math.max(1, Math.min(6, SignalState.getAudioGear())));
+        return Integer.toString(Math.max(1, Math.min(6, SignalState.getAudioGear())));
     }
 
     private void showGaugePage(boolean show) {
@@ -2175,9 +2224,15 @@ public final class MainActivity extends Activity {
                 mHandler.post(() -> status.setText("Verifying update..."));
                 StringBuilder hex = new StringBuilder();
                 for (byte b : hash.digest()) hex.append(String.format(Locale.US, "%02x", b & 255));
-                if (total != info.size || !info.digest.equalsIgnoreCase(hex.toString()))
-                    throw new SecurityException("APK size or digest mismatch");
-                long code = UpdateInstaller.verify(this, staged, info.version);
+                long code;
+                try {
+                    if (total != info.size) throw new SecurityException("Incomplete download");
+                    if (!info.digest.equalsIgnoreCase(hex.toString())) throw new SecurityException("SHA-256 mismatch");
+                    code = UpdateInstaller.verify(this, staged, info.version);
+                } catch (SecurityException error) {
+                    failure = "Update verification failed: " + error.getMessage();
+                    throw error;
+                }
                 verified = true;
                 if (isDestroyed() || isFinishing()) return;
                 if (install) {
