@@ -59,7 +59,7 @@ import java.util.Locale;
 public final class MainActivity extends Activity {
     private static final int REQUEST_WRITE_STORAGE_FOR_UPDATE = 41;
     private static final int REQUEST_WRITE_STORAGE_FOR_LOG = 42;
-    private static final String FALLBACK_VERSION = "0.2.14";
+    private static final String FALLBACK_VERSION = "0.2.15";
     private static final java.util.concurrent.atomic.AtomicBoolean updating = new java.util.concurrent.atomic.AtomicBoolean();
     private static final String PUBLISHED_VERSION_PREFIX = "Published version: ";
     private static final String RELEASES_LATEST_URL = "https://api.github.com/repos/suchhodler-boop/MG4Zorst/releases/latest";
