@@ -1,11 +1,10 @@
-## IMPORTANT: Use MG4 Install or install the APK manually
+## Updating to v0.2.13
 
-On Android 9, skip both Update now and Save APK in v0.2.11 and earlier. Both can fail verification.
+On v0.2.12, use Check for Update. On v0.2.11 or earlier, use MG4 Install or download the APK in a browser and install it over the existing app. Do not uninstall first.
 
-Use MG4 Install or download MG4Zorst-0.2.12-platform-signed.apk from this GitHub release in a browser and open it to update. Do not uninstall the existing app first.
+## What's new since v0.2.12
 
-## What's new since v0.2.11
-
-- Fixed Android 9 signature verification for future in-app updates and added clearer verification errors.
-- Improved Futuristic road animation on slower displays and after dropped frames.
-- Added optional dashboard speed calibration. Tap the dashboard, then Speed: Raw to adjust in 0.5% steps. This changes the displayed speed only, not engine sounds or gear shifts.
+- Fixed a problem where Auto start drive could stay checked but stop monitoring after an external update. Monitoring now resumes after updates and when you reopen the app.
+- Added support for the head unit's quick-boot broadcast.
+- With Auto start drive enabled, selecting Drive or Reverse starts the engine sound. Returning to Park stops it.
+- Pressing Stop keeps the current trip quiet without disabling autostart for the next trip.

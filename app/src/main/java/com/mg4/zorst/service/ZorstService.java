@@ -5,6 +5,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Handler;
@@ -41,7 +42,21 @@ public final class ZorstService extends Service {
     public static boolean testing() { return playing() && live.mManualMode; }
     static boolean fading() { return live != null && live.mStopping; }
 
+    // Call after loading settings. Never interrupt an existing test, fade or trip override.
+    public static void ensureMonitoring(Context context, String reason) {
+        EngineConfig.Snapshot config = EngineConfig.snapshot();
+        if (live != null || (!config.autoStartDrive && !config.autoStartOn)) return;
+        DiagnosticLogger.configure(context, config.loggingEnabled, config.verboseLogging);
+        try {
+            context.startForegroundService(new Intent(context, ZorstService.class).setAction(ACTION_MONITOR));
+            DiagnosticLogger.log("autostart", "monitor requested: " + reason);
+        } catch (RuntimeException error) {
+            DiagnosticLogger.log("autostart", "monitor failed: " + reason + " " + error);
+        }
+    }
+
     private final PlaybackOverride override = new PlaybackOverride();
+    private boolean localStop;
     private void notifyPlayback() {
         ControlReceiver.publish(this, EngineConfig.snapshot(), false);
     }
@@ -134,7 +149,10 @@ public final class ZorstService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        String action = intent != null ? intent.getAction() : ACTION_START;
+        // A sticky restart must wait for live gear data, not start audio in Park.
+        EngineConfig.Snapshot config = EngineConfig.snapshot();
+        boolean automatic = config.autoStartDrive || config.autoStartOn;
+        String action = intent != null ? intent.getAction() : automatic ? ACTION_MONITOR : ACTION_START;
         boolean external = intent != null && intent.getBooleanExtra(EXTERNAL, false);
         if (external) {
             startForeground(NOTIFICATION_ID, buildNotification());
@@ -145,18 +163,19 @@ public final class ZorstService extends Service {
             }
             if (ControlReceiver.TOGGLE.equals(action))
                 action = playing() && !mStopping ? ACTION_STOP : ACTION_START;
-            EngineConfig.Snapshot config = EngineConfig.snapshot();
-            if (ACTION_STOP.equals(action) && (config.autoStartDrive || config.autoStartOn)) {
-                // Keep monitoring for the next drive cycle, but do not restart this trip.
-                mManualMode = false;
-                override.stop(SignalState.getSignal().gear == 1);
-                if (playing() && config.startSounds) fadeStop(0);
-                else { cancelFade(); mPlayer.stop(); }
-                mHandler.removeCallbacks(mPollRunnable);
-                mHandler.post(mPollRunnable);
-                notifyPlayback();
-                return START_NOT_STICKY;
-            }
+        }
+        if (ACTION_STOP.equals(action) && automatic) {
+            // Stop playback for this trip without losing the next Park -> Drive.
+            startForeground(NOTIFICATION_ID, buildNotification());
+            localStop = !external;
+            mManualMode = false;
+            override.stop(SignalState.getSignal().gear == 1);
+            if (playing() && config.startSounds && !intent.getBooleanExtra("immediate", false)) fadeStop(0);
+            else { cancelFade(); mPlayer.stop(); }
+            mHandler.removeCallbacks(mPollRunnable);
+            mHandler.post(mPollRunnable);
+            notifyPlayback();
+            return START_STICKY;
         }
         if (ACTION_STOP.equals(action)) {
             DiagnosticLogger.log("service", "stop requested");
@@ -174,7 +193,13 @@ public final class ZorstService extends Service {
             return START_NOT_STICKY;
         }
 
+        if (ACTION_MONITOR.equals(action) && intent != null && intent.hasExtra(EXTRA_MANUAL)) {
+            // The user explicitly changed the automation switches.
+            override.clear();
+            localStop = false;
+        }
         if (ACTION_START.equals(action)) {
+            localStop = false;
             if (external) {
                 override.start();
                 if (mManualMode) SignalState.setSignal(0, 0, 0, true);
@@ -198,7 +223,7 @@ public final class ZorstService extends Service {
             mHandler.post(mPollRunnable);
         }
         notifyPlayback();
-        return external ? START_NOT_STICKY : START_STICKY;
+        return external && !automatic ? START_NOT_STICKY : START_STICKY;
     }
 
     @Override
@@ -248,7 +273,7 @@ public final class ZorstService extends Service {
     private void applyAutoStart(EngineConfig.Snapshot config) {
         if (mManualMode) return;
         DriveSignal signal = SignalState.getSignal();
-        if (!ControlReceiver.enabled(this)) override.clear();
+        if (!localStop && !ControlReceiver.enabled(this)) override.clear();
         if (override.suppress(config.autoStartDrive, signal.ready, signal.gear)) return;
         if (mStopping && (!config.autoStartDrive || (signal.gear >= 2 && signal.gear <= 4))) cancelFade();
         if (config.autoStartDrive) {
