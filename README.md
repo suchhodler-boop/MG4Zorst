@@ -4,11 +4,37 @@ MG4Zorst generates engine sound in real time on the MG4 head unit (Android 9 / A
 The sound follows your accelerator input, road speed, engine load and regenerative
 braking. Choose from 18 engine profiles and three instrument layouts.
 
-[Download the latest release](https://github.com/suchhodler-boop/MG4Zorst/releases/latest)
+[Download the latest release: v0.2.13](https://github.com/suchhodler-boop/MG4Zorst/releases/latest)
 
-![Futuristic dashboard with a blue RPM ribbon, gear, speed, throttle, boost and animated road](docs/screenshots/futuristic.png)
+**Updating from v0.2.11 or earlier?** Use MG4 Install or download the signed APK
+in a browser and install it over the existing app. Both in-app update buttons
+can fail verification on Android 9. From v0.2.12, use **Check for Update**.
 
-## What's new in 0.2.10
+![Futuristic dashboard with a blue RPM ribbon, animated road, battery, gear, speed, throttle and boost](docs/screenshots/futuristic.png)
+
+## What's new in 0.2.13
+
+- Fixed a bug where **Auto start drive** could remain checked but stop monitoring after an external update. Monitoring now resumes after updates and when you reopen the app.
+- Added support for quick boot. Selecting Drive or Reverse starts the sound, and returning to Park stops it when **Auto start drive** is enabled.
+- Pressing **Stop** keeps the current trip quiet without disabling autostart for the next trip.
+
+[Release notes](https://github.com/suchhodler-boop/MG4Zorst/releases/tag/v0.2.13)
+
+## Version 0.2.12
+
+- Fixed Android 9 signature verification for future in-app updates and added clearer error messages.
+- Improved the Futuristic road animation and added optional dashboard speed calibration.
+
+[Release notes](https://github.com/suchhodler-boop/MG4Zorst/releases/tag/v0.2.12)
+
+## Version 0.2.11
+
+- Redesigned Classic, Digital and Futuristic instruments with full-screen surrounds and startup animations.
+- Added battery charge to all three dashboards. Engines without forced induction show power or regen instead of boost.
+
+[Release notes](https://github.com/suchhodler-boop/MG4Zorst/releases/tag/v0.2.11)
+
+## Version 0.2.10
 
 Enable **Startup > Allow external app control** to let compatible dashboard
 apps control sound and receive playback state. This is off by default and
@@ -32,8 +58,6 @@ the permission, commands, Kotlin example and profile behaviour.
 - Forced Induction and Overrun now have global defaults and per-engine overrides. Active drive profiles take priority.
 - Choose continuous drive or a 4-, 5- or 6-speed gearbox independently of shift style.
 - Added a new MG4 exhaust icon and in-app installation for future updates. Android may ask for confirmation. Save APK is still available for manual installation.
-
-Upgrading from v0.2.4 or earlier? Install this APK manually once to get the new updater.
 
 [Release notes](https://github.com/suchhodler-boop/MG4Zorst/releases/tag/v0.2.8)
 
@@ -84,14 +108,19 @@ Select **Open instruments** to switch layouts or change the speed unit.
 The controls fade after five seconds. Tap the dashboard to show them again.
 Your layout and units are saved independently of the engine.
 
-The dashboard screenshots show simulated driving data at 1920 x 720.
+Tap **Speed: Raw** to adjust the displayed speed by up to +5% in 0.5% steps.
+This does not affect engine sound or gear shifts. Choose **Use raw speed** to reset.
 
-![Classic dashboard with separate speedometer, tachometer and boost gauge](docs/screenshots/classic.png)
-![Digital dashboard with RPM strip, speed, gear and boost](docs/screenshots/digital.png)
+The battery gauge shows the vehicle's charge, or `--%` when unavailable.
+The screenshots use simulated driving data at 1920 x 720. The Futuristic
+dashboard is shown at the top of this page.
+
+![Classic dashboard with speedometer, tachometer, battery and boost gauges](docs/screenshots/classic.png)
+![Digital dashboard with RPM strip, speed, gear, boost and battery level](docs/screenshots/digital.png)
 
 ## Startup
 
-**Open instruments on launch** opens the saved dashboard. **Startup & shutdown
+**Open dials when app opens** opens the saved dashboard. **Startup & shutdown
 sounds** adds an engine-specific start and a short rundown. Both are optional
 and independent of the automatic playback settings.
 
@@ -189,7 +218,7 @@ Use the Android SDK with platform 28 and a compatible JDK:
 .\tools\sign_release.ps1
 ```
 
-Output: `app/build/outputs/apk/release/MG4Zorst-0.2.10-platform-signed.apk`.
+Output: `app/build/outputs/apk/release/MG4Zorst-0.2.13-platform-signed.apk`.
 The release uses the existing platform key and v1 signing for the MG head unit.
 The APK does not package engine WAV/RAW banks or a native engine-sim core.
 
