@@ -131,6 +131,17 @@ public final class GaugeClusterView extends View {
         if (style == CLASSIC) classic(canvas);
         else if (style == DIGITAL) digital(canvas);
         else future(canvas);
+        if (launchReady) {
+            fill(0xff0b2821);
+            canvas.drawRoundRect(779, 12, 1141, 66, 12, 12, paint);
+            label(canvas, "LAUNCH READY", 960, 40, 29, GREEN, 340);
+        }
+        if (traceSample != loggedSample && com.mg4.zorst.diagnostics.DiagnosticLogger.isVerbose()) {
+            loggedSample = traceSample;
+            com.mg4.zorst.diagnostics.DiagnosticLogger.lastGauge = auxName() + ":" + auxValue()
+                    + auxUnit() + " frameInputPct=" + Math.round(power * 100)
+                    + " frameSampleMs=" + traceSample + " drawnMs=" + android.os.SystemClock.elapsedRealtime();
+        }
         float warning = Math.min(1, (shownRpm / maximum - .86f) / .12f);
         if (warning > 0) {
             for (int i=0; i<6; i++) {
@@ -148,6 +159,16 @@ public final class GaugeClusterView extends View {
 
     private Bitmap face;
     private float battery = -1, power;
+    private long traceSample, loggedSample;
+    private boolean launchReady;
+    public void setLaunchReady(boolean ready) { launchReady = ready; }
+    public void setSampleTime(long sample) { traceSample = sample; }
+    private boolean regenerating() { return !showBoost && power < 0; }
+    private final Paint greenBars = new Paint();
+    {
+        greenBars.setColorFilter(new android.graphics.PorterDuffColorFilter(GREEN,
+                android.graphics.PorterDuff.Mode.SRC_IN));
+    }
     private static final int ICE = 0xff76f5ff, AZURE = 0xff298eff;
     private final LinearGradient wing = gradient(215,424,0xffafffff,0xff22dcff,0xff126bff);
     private final LinearGradient revBand = gradient(90,175,0xffcdffff,0xff4adcf9,0xff1083ab);
@@ -174,7 +195,7 @@ public final class GaugeClusterView extends View {
     private float aux() { return showBoost ? shownBoost : Math.abs(power); }
     private String auxValue() {
         int n = Math.round(100*aux());
-        return showBoost ? decimalBar(n) : Integer.toString(n);
+        return showBoost ? decimalBar(n) : Integer.toString(Math.round(100 * power));
     }
     private String decimalBar(int n) {
         return n==100 ? "1.00" : (n<10 ? "0.0" : "0.") + n;
@@ -274,7 +295,7 @@ public final class GaugeClusterView extends View {
     private void mini(Canvas c,boolean soc) {
         c.save();
         c.translate(soc?823:1097,460);
-        int color = soc ? chargeColor() : BLUE;
+        int color = soc ? chargeColor() : regenerating() ? GREEN : BLUE;
         float n = soc ? battery : aux();
         arc(c,99,180,180,LINE,4);
         if (n>=0) arc(c,99,180,180*swept(n),color,4);
@@ -365,10 +386,14 @@ public final class GaugeClusterView extends View {
     }
 
     private void bars(Canvas c,Bitmap bitmap,int l,int t,int r,int b,int dx,int dy) {
+        bars(c,bitmap,l,t,r,b,dx,dy,null);
+    }
+
+    private void bars(Canvas c,Bitmap bitmap,int l,int t,int r,int b,int dx,int dy, Paint tint) {
         if (l>=r || t>=b) return;
         crop.set(l,t,r,b);
         rect.set(l+dx,t+dy,r+dx,b+dy);
-        c.drawBitmap(bitmap,crop,rect,null);
+        c.drawBitmap(bitmap,crop,rect,tint);
     }
 
     private void ribbon(Canvas c,boolean curved) {
@@ -411,7 +436,7 @@ public final class GaugeClusterView extends View {
         label(c,auxName(),1558,310,23,MUTED,320);
         label(c,auxValue(),1540,395,100,WHITE,233);
         label(c,auxUnit(),1696,416,25,BLUE,65);
-        meter(c,1393,465,340,aux(),BLUE);
+        meter(c,1393,465,340,aux(),regenerating() ? GREEN : BLUE);
         label(c,"BATTERY",259,609,22,MUTED,129);
         meter(c,331,596,320,battery,chargeColor());
         label(c,percent(battery),711,609,31,WHITE,102);
@@ -485,7 +510,7 @@ public final class GaugeClusterView extends View {
             float level = swept(side<0 ? shownPedal : aux());
             int split = Math.round(196-7.45f*Math.round(level*26));
             bars(c,barsOff,1470,0,1680,split,-1125,219);
-            bars(c,barsOn,1470,split,1680,200,-1125,219);
+            bars(c,barsOn,1470,split,1680,200,-1125,219,side > 0 && regenerating() ? greenBars : null);
             c.restore();
         }
         label(c,"THROTTLE",252,265,24,ICE,220);

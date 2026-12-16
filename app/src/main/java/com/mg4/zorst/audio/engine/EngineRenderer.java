@@ -16,6 +16,9 @@ public final class EngineRenderer implements SoundSource {
         public int overrunStyle, charger, blowerStyle, blowoffStyle = 1;
         public double peakBar = 1, pulleyRatio = 2.36;
         public boolean ready = true, overrun, limiter, lumpyCam, lumpyIdle;
+        public int transmission;
+        public double aggression = .5, gearWhine, shaftRpm, roadSpeed, regen;
+        public int gear = 1;
         public long shiftEvent;
         public int shiftDirection, shiftStyle;
         public double shiftPedal, shiftRpm;
@@ -43,6 +46,8 @@ public final class EngineRenderer implements SoundSource {
         for (int frame = 0; frame < frames; frame++) {
             if (position == BLOCK) {
                 source.prepare(state);
+                shifts.configure(state.transmission, state.aggression, state.gearWhine, state.shaftRpm,
+                        state.pedal, state.roadSpeed, state.regen, state.gear);
                 shifts.update(state.shiftEvent, state.shiftDirection, state.shiftStyle,
                         state.shiftPedal, state.shiftRpm, state.ready, state.volume);
                 String profileId = state.profile == null ? "r4" : state.profile;

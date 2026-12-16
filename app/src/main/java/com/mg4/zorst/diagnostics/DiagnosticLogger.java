@@ -14,6 +14,7 @@ public final class DiagnosticLogger {
     private static final String LOG_NAME = "MG4Zorst-diagnostic-log.txt";
     private static final SimpleDateFormat STAMP = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US);
 
+    public static volatile String lastGauge = "not drawn";
     private static Context sContext;
     private static boolean sEnabled;
     private static boolean sVerbose;
@@ -58,6 +59,8 @@ public final class DiagnosticLogger {
     public static void clear(Context context) {
         synchronized (LOCK) {
             sContext = context.getApplicationContext();
+            deleteQuietly(new File(appLogFileLocked().getPath() + ".previous"));
+            deleteQuietly(new File(downloadsLogFileLocked().getPath() + ".previous"));
             deleteQuietly(appLogFileLocked());
             deleteQuietly(downloadsLogFileLocked());
         }
@@ -117,8 +120,13 @@ public final class DiagnosticLogger {
     private static void append(File file, String text) {
         FileOutputStream output = null;
         try {
+            byte[] bytes = text.getBytes("UTF-8");
+            if (file.length() + bytes.length > 5 * 1024 * 1024) {
+                File previous = new File(file.getPath() + ".previous");
+                if (!file.renameTo(previous)) return;
+            }
             output = new FileOutputStream(file, true);
-            output.write(text.getBytes("UTF-8"));
+            output.write(bytes);
             output.flush();
         } catch (Throwable ignored) {
         } finally {

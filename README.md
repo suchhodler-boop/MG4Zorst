@@ -4,18 +4,32 @@ MG4Zorst generates engine sound in real time on the MG4 head unit (Android 9 / A
 The sound follows your accelerator input, road speed, engine load and regenerative
 braking. Choose from 18 engine profiles and three instrument layouts.
 
-[Download the latest release: v0.2.15](https://github.com/suchhodler-boop/MG4Zorst/releases/latest)
+[Download the latest release: v0.2.21](https://github.com/suchhodler-boop/MG4Zorst/releases/latest)
 
 **Updating from v0.2.13?** Use **Save APK** and open the file in Downloads,
 or use MG4 Install. Do not use **Update now**.
 
 **Updating from an earlier version?** Use MG4 Install or manually download the
 signed APK from GitHub in a browser and open it. Install over your existing app.
-Do not uninstall first. The new updater takes effect after v0.2.15 is installed.
+Do not uninstall first. The new updater takes effect in v0.2.15 and later.
 
 ![Futuristic dashboard with a blue RPM ribbon, animated road, battery, gear, speed, throttle and boost](docs/screenshots/futuristic.png)
 
-## What's new in 0.2.15
+## What's new in 0.2.21
+
+- Choose Classic, Modern, DSG or Race transmission sounds. Race pairs gear whine with a two-stage mechanical shift.
+- Tune gear whine, shift aggression and rev matching. Set a global gearbox or override it for an engine or drive profile.
+- Try the Shift Test in the Test menu. Turbo Test now appears only when a turbo is active.
+- Fixed the power meter showing positive power during regenerative braking.
+
+Race uses three short CC0 recordings for the mechanical shift, not engine loops:
+[Big Metal Chain](https://freesound.org/people/qubodup/sounds/199282/) by qubodup,
+[Thud2](https://freesound.org/people/BMacZero/sounds/96137/) by BMacZero and
+[Box with Metal Latches Hit](https://freesound.org/people/suspensiondigital/sounds/389704/) by suspensiondigital.
+
+[Release notes](https://github.com/suchhodler-boop/MG4Zorst/releases/tag/v0.2.21)
+
+## Version 0.2.15
 
 Future updates request internal storage explicitly. On Android 9, if the install
 session cannot start or be submitted, the app can retry through Android's package manager.
@@ -231,7 +245,7 @@ Use the Android SDK with platform 28 and a compatible JDK:
 .\tools\sign_release.ps1
 ```
 
-Output: `app/build/outputs/apk/release/MG4Zorst-0.2.15-platform-signed.apk`.
+Output: `app/build/outputs/apk/release/MG4Zorst-0.2.21-platform-signed.apk`.
 The release uses the existing platform key and v1 signing for the MG head unit.
 The APK does not package engine WAV/RAW banks or a native engine-sim core.
 

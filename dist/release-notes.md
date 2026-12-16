@@ -1,14 +1,10 @@
-## IMPORTANT: How to install v0.2.15
+## What's new in 0.2.21
 
-- From v0.2.13: use Save APK and open the file in Downloads, or use MG4 Install. Do not use Update now.
-- From earlier versions: use MG4 Install or manually download the signed APK from GitHub in a browser and open it.
+- Choose Classic, Modern, DSG or Race transmission sounds. Race pairs gear whine with a two-stage mechanical shift.
+- Tune gear whine, shift aggression and rev matching. Set a global gearbox or override it for an engine or drive profile.
+- Try the Shift Test in the Test menu. Turbo Test now appears only when a turbo is active.
+- Fixed the power meter showing positive power during regenerative braking.
 
-Install over the existing app. Do not uninstall first. The new updater only takes effect after v0.2.15 is installed.
+## Installation
 
-## What's new since v0.2.13
-
-- Future updates request internal storage explicitly on MG head units. On Android 9, if the install session cannot start or be submitted, the app can retry through Android's package manager.
-- If direct installation cannot start, open Android's installer where available or save the verified APK to Downloads without downloading it again.
-- Diagnostics shows the last installation failure and the step that failed, even when logging is off.
-
-Android 9 emulator tests passed for normal installation and recovery through Android's installer. The emulator blocked the command-line retry. The new update flow still needs confirmation on an MG head unit.
+Install over the existing app. From v0.2.13, use Save APK or MG4 Install. From older versions, use MG4 Install or download and open the signed APK manually.

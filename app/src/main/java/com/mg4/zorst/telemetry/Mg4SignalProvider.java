@@ -1,6 +1,7 @@
 package com.mg4.zorst.telemetry;
 
 import android.content.Context;
+import com.mg4.zorst.diagnostics.DiagnosticLogger;
 import android.os.SystemClock;
 import android.util.Log;
 
@@ -23,6 +24,14 @@ public final class Mg4SignalProvider {
     private static final int PROP_SENSOR_DRIVE_EFFICIENCY = 0x2140159c;
     private static final int PROP_SENSOR_ACC_PEDAL_POS = 0x21601564;
     private static final int PROP_DRIVE_MODE = 0x2140a17c;   // 2=Eco 3=Normal 4=Sport 6=Snow 7=Custom
+    private static final int BRAKE_PRESSURE = 0x2140159d;
+    private static final int BRAKE_VALID = 0x214015a3;
+    private static final int POWER_VALID = 0x2140159e;
+    private final LaunchControl launch = new LaunchControl();
+    private LaunchControl.Phase previous = LaunchControl.Phase.OFF;
+    private long lastTrace, lastFlags, armedAt;
+    private float brakeValid, powerValid;
+    private int lastSign;
     private static final long FRESH_MS = 1500L;
 
     private Object mCar;
@@ -58,7 +67,8 @@ public final class Mg4SignalProvider {
 
         float rawSpeed = readFloat(PROP_SPEED);
         float rawAccelDecel = readFloat(PROP_SENSOR_ACC_PEDAL_POS);
-        float rawPowerPercent = readFloat(PROP_SENSOR_DRIVE_EFFICIENCY);
+        // This is an INT32 percentage. Avoid a stale callback across zero or release.
+        float rawPowerPercent = readInteger(PROP_SENSOR_DRIVE_EFFICIENCY);
         float rawGear = readFloat(PROP_GEAR);
         float rawEngineState = readFloat(PROP_ENGINE_STATE);
         float rawDriveMode = readFloat(PROP_DRIVE_MODE);
@@ -103,9 +113,34 @@ public final class Mg4SignalProvider {
             regen = Math.max(regen, decelLoad);
         }
 
-        DriveSignal signal = new DriveSignal(pedal, regen, speed, ready, gear, driveMode, powerSigned);
-        SignalState.setSignal(signal.throttle01, signal.regen01, signal.speedKmh, signal.ready,
-                signal.gear, driveMode, powerSigned);
+        boolean trace = DiagnosticLogger.isVerbose();
+        boolean candidate = EngineConfig.launchAudio && gear == 4 && (speed < 2 || previous != LaunchControl.Phase.OFF);
+        float pressure = candidate || trace ? readInteger(BRAKE_PRESSURE) : Float.NaN;
+        if ((candidate || trace) && (lastFlags == 0 || now - lastFlags >= 250)) {
+            lastFlags = now;
+            brakeValid = readInteger(BRAKE_VALID);
+            powerValid = readInteger(POWER_VALID);
+        }
+        LaunchControl.Phase phase = launch.update(now, candidate && ready && brakeValid != 0
+                && powerValid != 0 && rawGear == 4, gear, rawSpeed, rawAccelDecel / 100f,
+                rawPowerPercent, pressure);
+        DriveSignal signal = new DriveSignal(pedal, regen, speed, ready, gear, driveMode, powerSigned, now, phase);
+        SignalState.publish(signal);
+        boolean transition = phase != previous;
+        if (phase == LaunchControl.Phase.READY && transition) armedAt = now;
+        if (transition || (trace && (now - lastTrace >= (candidate ? 50 : 100)
+                || lastSign != Integer.signum(powerPercent)))) {
+            lastTrace = now;
+            lastSign = Integer.signum(powerPercent);
+            DiagnosticLogger.log(transition ? "launch" : "power", "sampleMs=" + now
+                    + " rawPct=" + rawPowerPercent + " valid=" + powerValid + " signed=" + powerSigned
+                    + " regen=" + regen + " lastDrawn=" + DiagnosticLogger.lastGauge
+                    + " speed=" + rawSpeed + " gear=" + rawGear + " pedalPct=" + rawAccelDecel
+                    + " brake=" + pressure + " brakeValid=" + brakeValid
+                    + " rpm=" + Math.round(SignalState.getAudioRpm()) + " " + previous + "->" + phase
+                    + (phase == LaunchControl.Phase.RELEASE ? " sinceReadyMs=" + (now - armedAt) : ""));
+        }
+        previous = phase;
         SignalState.setTelemetryStatus(String.format(Locale.US,
                 "Telemetry: %s %s\nspeed %s  pedal %s  power %s  regen %.2f\ngear %s  eng %s  mode %s  ready %s",
                 mConnectionStatus,
@@ -309,6 +344,18 @@ public final class Mg4SignalProvider {
         }
     }
 
+    private float readInteger(int id) {
+        Number n = getNumberProperty(id, Integer.class, AREA_GLOBAL);
+        if (n == null) n = getNumberProperty(id, Integer.class, AREA_ZERO);
+        if (n == null && id == PROP_SENSOR_DRIVE_EFFICIENCY) {
+            Long time = mCallbackTimes.get(id);
+            if (time != null && SystemClock.elapsedRealtime() - time < 100) n = mCallbackValues.get(id);
+            if (n == null) n = getNumberProperty(id, Float.class, AREA_GLOBAL);
+            if (n == null) n = getNumberProperty(id, Float.class, AREA_ZERO);
+        }
+        return n == null ? Float.NaN : n.floatValue();
+    }
+
     private float readFloat(int propId) {
         Number callback = getFreshCallback(propId);
         if (callback != null) return callback.floatValue();
@@ -338,6 +385,13 @@ public final class Mg4SignalProvider {
                     .getMethod("getProperty", Class.class, int.class, int.class)
                     .invoke(mCarPropertyManager, valueClass, propId, area);
             if (cpv == null) return null;
+            if (propId == BRAKE_PRESSURE || propId == PROP_SENSOR_DRIVE_EFFICIENCY) {
+                try {
+                    if (((Number) cpv.getClass().getMethod("getStatus").invoke(cpv)).intValue() != 0) return null;
+                } catch (NoSuchMethodException olderBridge) {
+                    // Some OEM bridges expose only the value.
+                }
+            }
             Object value = cpv.getClass().getMethod("getValue").invoke(cpv);
             return value instanceof Number ? (Number) value : null;
         } catch (Throwable ignored) {

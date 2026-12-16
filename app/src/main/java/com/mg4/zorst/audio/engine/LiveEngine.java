@@ -55,6 +55,10 @@ final class LiveEngine implements SoundSource {
     volatile double rpm;
     private double shiftPedal;
     private double shiftTimer;
+    int transmission;
+    double aggression = .5, match;
+    private double duration = SHIFT_TIME, entryRpm;
+    private boolean down;
     volatile boolean shifting;
     volatile double speed;
     volatile int gear = 1;
@@ -227,7 +231,10 @@ final class LiveEngine implements SoundSource {
             dMax = Math.max(d9, Math.max(this.pedal, 0.12d));
         }
         if (this.shifting) {
-            dMax *= 0.4d;
+            double remaining = shiftTimer / duration;
+            dMax *= transmission == 0 ? .8 * (1 - aggression)
+                    : transmission == 3 ? .76 : .35 * (1 - aggression);
+            if (down) dMax += match * .7 * Math.sin(Math.PI * remaining);
         }
         this.load += (dMax - this.load) * Math.min(1.0d, d / 0.04d);
         boolean z2 = this.regen && this.lockup && this.rpm > 1300.0d;
@@ -241,6 +248,20 @@ final class LiveEngine implements SoundSource {
         } else if (!this.neutral) {
             dMax2 = Math.max((this.pedal * 1650.0d) + IDLE, d8 + 60.0d + (this.pedal * 180.0d));
             d2 = this.shifting ? 0.1d : 0.12d;
+            if (shifting) {
+                double progress = 1 - shiftTimer / duration;
+                if (transmission == 3) {
+                    // Converter slip under torque followed by a long, progressive lockup.
+                    double lock = clamp((progress - .10) / .88, 0, 1);
+                    lock *= lock * (3 - 2 * lock);
+                    double flare = down ? 0 : pedal * 340 * Math.sin(Math.min(1, progress / .52) * Math.PI);
+                    dMax2 = entryRpm * (1 - lock) + dMax2 * lock + flare;
+                    d2 = .064;
+                } else if (transmission != 0) {
+                    d2 = duration * .28;
+                }
+                if (down) dMax2 += 690 * match * Math.sin(Math.PI * progress);
+            }
         } else {
             dMax2 = ((this.pedal / 0.42d) * 5700.0d) + IDLE;
             d2 = ((1.0d - this.pedal) * 0.2d) + 0.05d;
@@ -285,7 +306,7 @@ final class LiveEngine implements SoundSource {
             this.gear = 1;
             return;
         }
-        if (this.shifting || this.sinceShift < MIN_SHIFT_INTERVAL) {
+        if (this.shifting || this.sinceShift < (transmission == 1 ? .52 : transmission == 2 ? .42 : MIN_SHIFT_INTERVAL)) {
             return;
         }
         double d6 = this.shiftPedal;
@@ -326,9 +347,13 @@ final class LiveEngine implements SoundSource {
     }
 
     private void beginShift(int i) {
+        down = i < gear;
+        entryRpm = rpm;
+        duration = (transmission == 1 ? .115 : transmission == 2 ? .105 :
+                transmission == 3 ? .51 : SHIFT_TIME) * (1.25 - .5 * aggression);
         this.gear = i;
         this.shifting = true;
-        this.shiftTimer = SHIFT_TIME;
+        this.shiftTimer = duration;
         this.sinceShift = 0.0d;
     }
 

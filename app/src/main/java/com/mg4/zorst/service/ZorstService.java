@@ -114,7 +114,9 @@ public final class ZorstService extends Service {
             }
             ControlReceiver.publish(ZorstService.this, config, false);
             logVerboseSnapshot(config);
-            mHandler.postDelayed(this, 50);
+            boolean staging = EngineConfig.launchAudio && !mManualMode && shouldMonitor
+                    && SignalState.getSignal().launch != com.mg4.zorst.telemetry.LaunchControl.Phase.OFF;
+            mHandler.postDelayed(this, staging ? 20 : 50);
         }
     };
 

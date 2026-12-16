@@ -46,9 +46,13 @@ public final class SignalState {
 
     public static void setSignal(float throttle01, float regen01, float speedKmh, boolean ready, int gear,
                                  int driveMode, float powerSigned) {
+        publish(new DriveSignal(throttle01, regen01, speedKmh, ready, gear, driveMode, powerSigned));
+    }
+
+    static void publish(DriveSignal signal) {
         synchronized (LOCK) {
-            EngineConfig.driveModeChanged(driveMode);
-            sSignal = new DriveSignal(throttle01, regen01, speedKmh, ready, gear, driveMode, powerSigned);
+            EngineConfig.driveModeChanged(signal.driveMode);
+            sSignal = signal;
         }
     }
 

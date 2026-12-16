@@ -6,6 +6,7 @@ import com.mg4.zorst.audio.engine.EnginePowertrain;
 import com.mg4.zorst.telemetry.DriveSignal;
 import com.mg4.zorst.telemetry.EngineConfig;
 import com.mg4.zorst.telemetry.SignalState;
+import com.mg4.zorst.telemetry.LaunchControl;
 
 /** MG4 telemetry/gearbox adapter; the engine package owns all engine and boost audio. */
 public final class ZorstSynthEngine {
@@ -16,7 +17,7 @@ public final class ZorstSynthEngine {
     private Thread physicsThread;
     private long offlineClock = 1_000_000_000L;
     private EngineSequence sequence;
-    private boolean stopping;
+    private volatile boolean stopping;
     private EngineConfig.Snapshot audible;
     private int fadeStep = 8;
     private double liftTime = -1;
@@ -79,8 +80,52 @@ public final class ZorstSynthEngine {
                 : style == EngineConfig.SHIFT_STYLE_LIMITER ? 2 : 0;
         boolean noGearbox = !EngineConfig.hasGearbox(config.gearMode);
         powertrain.setGearCount(config.gearMode);
+        powertrain.setTransmission(config.transmission, config.shiftAggression / 100., config.revMatching / 100.);
         powertrain.tick(dt, now, signal.speedKmh, signal.throttle01, signal.ready, neutral,
                 sourceMode, config.maxRpm, noGearbox);
+    }
+
+    private double launchRpm, launchTime;
+    private LaunchControl.Phase previousLaunch = LaunchControl.Phase.OFF;
+
+    // Keep the road gearbox running underneath. Blend back to its real RPM rather
+    // than injecting predicted speed into the dashboard or the shift logic.
+    private void launchSound(EngineRenderer.State state, DriveSignal signal) {
+        LaunchControl.Phase phase = signal.launch;
+        if (phase == LaunchControl.Phase.OFF && launchRpm == 0 && previousLaunch == phase) return;
+        if (stopping || !EngineConfig.launchAudio || !signal.ready || signal.gear != 4
+                || android.os.SystemClock.elapsedRealtime() - signal.sampleMs > LaunchControl.TIMEOUT_MS)
+            phase = LaunchControl.Phase.OFF;
+        if (phase != previousLaunch) {
+            launchTime = 0;
+            previousLaunch = phase;
+        }
+        double dt = EngineRenderer.BLOCK / (double) EngineRenderer.RATE;
+        launchTime += dt;
+        double limit = Math.min(4500, state.maxRpm * .62);
+        if (phase == LaunchControl.Phase.BUILD || phase == LaunchControl.Phase.READY) {
+            if (launchRpm == 0) launchRpm = state.rpm;
+            boolean ready = phase == LaunchControl.Phase.READY;
+            double target = ready ? limit : 850 + (limit - 850) * Math.min(.94, signal.throttle01);
+            launchRpm += (target - launchRpm) * Math.min(1, dt / .085);
+            boolean cut = ready && launchRpm > limit * .96 && launchTime % .112 < .032;
+            state.rpm = launchRpm - (cut ? limit * .023 : 0);
+            state.limiter = cut;
+            state.load = Math.max(state.load, signal.throttle01);
+        } else if (launchRpm > 0) {
+            boolean released = phase == LaunchControl.Phase.RELEASE;
+            if (released && launchTime < .1) {
+                launchRpm += dt * limit * 1.1;
+            } else {
+                launchRpm += (state.rpm - launchRpm) * Math.min(1, dt / (released ? .20 : .10));
+            }
+            if (Math.abs(launchRpm - state.rpm) < 15 && (!released || launchTime > .1)) {
+                launchRpm = 0;
+            } else {
+                state.rpm = launchRpm;
+                state.limiter = false;
+            }
+        }
     }
 
     private void prepare(EngineRenderer.State state) {
@@ -105,7 +150,16 @@ public final class ZorstSynthEngine {
         state.profile = EngineConfig.engineProfileName(config.engineLayout);
         powertrain.copyTo(state);
         state.maxRpm = config.maxRpm;
+        state.transmission = config.transmission;
+        state.aggression = config.shiftAggression / 100.;
+        state.gearWhine = EngineConfig.hasGearbox(config.gearMode) && signal.gear != 1 && signal.gear != 3
+                ? config.gearWhine / 100. * Math.min(1, signal.speedKmh / 18.) : 0;
+        state.shaftRpm = state.rpm;
+        state.roadSpeed = signal.speedKmh;
+        state.regen = signal.regen01;
+        state.gear = powertrain.gear();
         state.ready = signal.ready;
+        launchSound(state, signal);
         state.volume = SignalState.getMasterVolume() * fadeStep / 8.0;
         state.overrunStyle = config.overrunStyle;
         state.bovGain = config.bovVolume / 100.0;

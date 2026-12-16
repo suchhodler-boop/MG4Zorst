@@ -10,6 +10,12 @@ public final class DriveSignal {
     public final int driveMode;
     /** Signed drivetrain power: -1..+1, negative = regen/deceleration, positive = drive load. */
     public final float powerSigned;
+    public final long sampleMs;
+    public final LaunchControl.Phase launch;
+
+    public boolean launchReady(long now) {
+        return launch == LaunchControl.Phase.READY && now - sampleMs <= LaunchControl.TIMEOUT_MS;
+    }
 
     public DriveSignal(float throttle01, float regen01, float speedKmh, boolean ready) {
         this(throttle01, regen01, speedKmh, ready, -1);
@@ -21,6 +27,13 @@ public final class DriveSignal {
 
     public DriveSignal(float throttle01, float regen01, float speedKmh, boolean ready, int gear,
                        int driveMode, float powerSigned) {
+        this(throttle01, regen01, speedKmh, ready, gear, driveMode, powerSigned, 0, LaunchControl.Phase.OFF);
+    }
+
+    DriveSignal(float throttle01, float regen01, float speedKmh, boolean ready, int gear,
+                int driveMode, float powerSigned, long sampleMs, LaunchControl.Phase launch) {
+        this.launch = launch;
+        this.sampleMs = sampleMs;
         this.throttle01 = clamp01(throttle01);
         this.regen01 = clamp01(regen01);
         this.speedKmh = Math.max(0f, speedKmh);

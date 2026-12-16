@@ -21,6 +21,12 @@ public final class EnginePowertrain {
 
     public synchronized void setGearCount(int gears) { engine.setGearCount(gears); }
 
+    public synchronized void setTransmission(int type, double aggression, double match) {
+        engine.transmission = type;
+        engine.aggression = aggression;
+        engine.match = match;
+    }
+
     public EnginePowertrain() { engine.setEvMode(true); }
 
     public synchronized void tick(double dt, long now, double speed, double pedal,

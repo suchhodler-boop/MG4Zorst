@@ -172,6 +172,44 @@ public final class EngineConfig {
     private static int sMaxBoostPsi = 12;
     private static int sTurboType = TURBO_HAIR_DRYER;
     private static int sSynthMode = SYNTH_ENGINE;
+    private static int transmissionDefault;
+    private static final int[] transmissionOverride = new int[ENGINE_COUNT];
+    static { java.util.Arrays.fill(transmissionOverride, -1); }
+    private static final int[] whine = {0, 6, 48, 0};
+    private static final int[] aggression = {50, 72, 85, 32};
+    private static final int[] revMatch = {0, 55, 80, 8};
+
+    public static final class GearboxDefaults {
+        public final int transmission, gearMode, shiftStyle, gearWhine, shiftAggression, revMatching;
+        public final boolean followDriveMode;
+        public GearboxDefaults() {
+            synchronized (LOCK) {
+                transmission = transmissionDefault;
+                gearMode = sGearMode;
+                shiftStyle = sShiftStyle;
+                followDriveMode = sFollowDriveMode;
+                gearWhine = whine[transmission];
+                shiftAggression = aggression[transmission];
+                revMatching = revMatch[transmission];
+            }
+        }
+    }
+
+    public static void setGlobalTransmission(int type) {
+        synchronized (LOCK) { transmissionDefault = clampPercent(type, 0, 3); }
+    }
+
+    public static void setEngineTransmission(int engine, int type) {
+        synchronized (LOCK) { transmissionOverride[engine] = clampPercent(type, -1, 3); }
+    }
+
+    public static void tuneTransmission(int type, int field, int value) {
+        synchronized (LOCK) {
+            int[] values = field == 0 ? whine : field == 1 ? aggression : revMatch;
+            values[type] = clampPercent(value, 0, 100);
+        }
+    }
+
     private static int globalOverrun;
     private static final int[] overrun = new int[ENGINE_COUNT];
     static { java.util.Arrays.fill(overrun, -1); } // -1 inherits, 0 explicitly disables.
@@ -180,6 +218,7 @@ public final class EngineConfig {
     private static int carProfile = -1, previewProfile = 1;
 
     public static final class DriveProfile {
+        public int transmission = -1;
         public int engine, inductionMode, blowoffStyle, blowerStyle, gears, overrunStyle, dashboard, volume, shift;
         private DriveProfile(int i) {
             engine = i == 0 ? ENGINE_FUTURISTIC_B : i == 1 ? ENGINE_STRAIGHT_6 : ENGINE_V8;
@@ -194,6 +233,7 @@ public final class EngineConfig {
         private DriveProfile(DriveProfile p) {
             engine=p.engine; inductionMode=p.inductionMode; blowoffStyle=p.blowoffStyle;
             blowerStyle=p.blowerStyle; gears=p.gears; overrunStyle=p.overrunStyle;
+            transmission=p.transmission;
             dashboard=p.dashboard; volume=p.volume; shift=p.shift;
         }
 
@@ -202,6 +242,7 @@ public final class EngineConfig {
             inductionMode = supportsTurbo(engine) ? clampPercent(inductionMode,0,2) : NONE;
             blowoffStyle = clampPercent(blowoffStyle,0,3);
             blowerStyle = clampPercent(blowerStyle,0,2);
+            transmission = clampPercent(transmission,-1,3);
             gears = clampGearMode(gears);
             dashboard = clampPercent(dashboard,0,2);
             overrunStyle = supportsOverrun(engine) ? clampPercent(overrunStyle,0,3) : 0;
@@ -214,6 +255,7 @@ public final class EngineConfig {
             inductionMode=p.getInt(k+"induction",inductionMode);
             blowoffStyle=p.getInt(k+"blowoff",blowoffStyle);
             blowerStyle=p.getInt(k+"blower",blowerStyle);
+            transmission=p.getInt(k+"transmission",-1);
             gears=p.getInt(k+"gears",gears);
             dashboard=p.getInt(k+"dashboard",dashboard);
             overrunStyle=p.getInt(k+"overrun",overrunStyle);
@@ -223,6 +265,7 @@ public final class EngineConfig {
         }
 
         private void save(SharedPreferences.Editor e, String k) {
+            e.putInt(k+"transmission",transmission);
             e.putInt(k+"engine",engine).putInt(k+"induction",inductionMode)
                     .putInt(k+"blowoff",blowoffStyle).putInt(k+"blower",blowerStyle)
                     .putInt(k+"gears",gears).putInt(k+"dashboard",dashboard)
@@ -299,6 +342,8 @@ public final class EngineConfig {
     private static boolean sAutoStartDrive = false;
     private static boolean sStartSounds;
     private static final float[] sEngineVolume = new float[ENGINE_COUNT];
+    public static final boolean LAUNCH_TEST = false;
+    public static volatile boolean launchAudio;
     private static boolean sLoggingEnabled = false;
     private static boolean sVerboseLogging = false;
 
@@ -357,6 +402,14 @@ public final class EngineConfig {
             sTurboVolume = clampPercent(p.getInt("turbo_volume_pct", 70), 0, 100);
             sMaxBoostPsi = clampPsi(p.getInt("turbo_psi", 12));
             sSynthMode = SYNTH_ENGINE;
+            transmissionDefault = clampPercent(p.getInt("transmission",0),0,3);
+            for (int i=0; i<4; i++) {
+                // The old simulated manual slot is now a torque-converter automatic.
+                if (i == 3 && !p.contains("classic_tuning")) continue;
+                whine[i] = clampPercent(p.getInt("gear_whine_"+i,whine[i]),0,100);
+                aggression[i] = clampPercent(p.getInt("gear_attack_"+i,aggression[i]),0,100);
+                revMatch[i] = clampPercent(p.getInt("gear_blip_"+i,revMatch[i]),0,100);
+            }
             sGearMode = clampGearMode(p.getInt("gear_mode", 6));
             sFollowDriveMode = p.getBoolean("synth_follow_drive", true);
             sShiftStyle = clampShiftStyle(p.getInt("shift_style", SHIFT_STYLE_NORMAL));
@@ -370,12 +423,14 @@ public final class EngineConfig {
             float legacyVolume = Math.max(0, Math.min(5,
                     p.getFloat("synth_volume", p.getFloat("car_volume", 0.65f) == 0 ? 0 : 2f)));
             for (int i = 0; i < ENGINE_COUNT; i++) {
+                transmissionOverride[i] = clampPercent(p.getInt(key("transmission",i),-1),-1,3);
                 overrun[i] = clampPercent(p.getInt(key("overrun", i), -1), -1, 3);
                 if (legacyOverrun && overrun[i] == 0) overrun[i] = -1;
                 sEngineVolume[i] = Math.max(0, Math.min(5,
                         p.getFloat(key("engine_volume", i), legacyVolume)));
             }
             for (InductionSettings settings : induction) settings.load(p);
+            launchAudio = LAUNCH_TEST && p.getBoolean("launch_audio_test", false);
             sLoggingEnabled = p.getBoolean("logging_enabled", false);
             sVerboseLogging = p.getBoolean("verbose_logging", false);
             int[] gearModes = {4, 5, 6};
@@ -397,6 +452,7 @@ public final class EngineConfig {
             e.putInt("engine_layout", sEngineLayout);
             e.putInt("synth_engine_layout", sEngineLayout);
             for (int i = 0; i < ENGINE_COUNT; i++) {
+                e.putInt(key("transmission",i),transmissionOverride[i]);
                 e.putInt(key("overrun",i),overrun[i]);
                 e.putBoolean(key("smooth", i), sSmooth[i]);
                 e.putBoolean(key("lumpy_cam", i), sLumpyCam[i]);
@@ -427,6 +483,13 @@ public final class EngineConfig {
             e.putInt("turbo_psi", sMaxBoostPsi);
             e.putInt("synth_mode", sSynthMode);
             e.putInt("gear_mode", sGearMode);
+            e.putInt("transmission",transmissionDefault);
+            e.putBoolean("classic_tuning",true);
+            for (int i=0; i<4; i++) {
+                e.putInt("gear_whine_"+i,whine[i]);
+                e.putInt("gear_attack_"+i,aggression[i]);
+                e.putInt("gear_blip_"+i,revMatch[i]);
+            }
             e.putInt("shift_style", sShiftStyle);
             e.putBoolean("auto_shift_speeds", sAutoShiftSpeeds);
             e.putInt("shift_rpm_percent", sShiftRpmPercent);
@@ -441,6 +504,7 @@ public final class EngineConfig {
             e.remove("synth_cabin");
             e.remove("soundsim_cabin");
             e.putBoolean("synth_follow_drive", sFollowDriveMode);
+            if (LAUNCH_TEST) e.putBoolean("launch_audio_test", launchAudio);
             e.putBoolean("logging_enabled", sLoggingEnabled);
             e.putBoolean("verbose_logging", sVerboseLogging);
             int[] gearModes = {4, 5, 6};
@@ -613,15 +677,13 @@ public final class EngineConfig {
 
     public static void setGears(int gearMode) {
         synchronized (LOCK) {
-            if (profilesEnabled) selected().gears = clampGearMode(gearMode);
-            else sGearMode = clampGearMode(gearMode);
+            sGearMode = clampGearMode(gearMode);
         }
     }
 
     public static void setShiftStyle(int shiftStyle) {
         synchronized (LOCK) {
-            if (profilesEnabled) selected().shift = clampShiftStyle(shiftStyle);
-            else sShiftStyle = clampShiftStyle(shiftStyle);
+            sShiftStyle = clampShiftStyle(shiftStyle);
         }
     }
 
@@ -683,6 +745,8 @@ public final class EngineConfig {
     }
 
     public static final class Snapshot {
+        public final int transmission, engineTransmission, profileTransmission;
+        public final int gearWhine, shiftAggression, revMatching;
         public final int profileIndex, dashboardStyle, overrunStyle, defaultOverrun, engineOverrun;
         public final boolean hasCarMode;
         public final boolean followDriveMode;
@@ -734,6 +798,13 @@ public final class EngineConfig {
             profileIndex = profileIndex();
             hasCarMode = carProfile >= 0;
             dashboardStyle = p == null ? -1 : p.dashboard;
+            engineTransmission = transmissionOverride[engineLayout];
+            profileTransmission = p == null ? -1 : p.transmission;
+            transmission = profileTransmission >= 0 ? profileTransmission :
+                    engineTransmission >= 0 ? engineTransmission : transmissionDefault;
+            gearWhine = whine[transmission];
+            shiftAggression = aggression[transmission];
+            revMatching = revMatch[transmission];
             defaultOverrun = globalOverrun;
             engineOverrun = overrun[engineLayout];
             overrunStyle = !supportsOverrun(engineLayout) ? 0 : p != null ? p.overrunStyle
@@ -935,7 +1006,7 @@ public final class EngineConfig {
         return engine != ENGINE_F1_V10 && engine != ENGINE_FUTURISTIC && engine != ENGINE_FUTURISTIC_B;
     }
 
-    public static void setFollowDriveMode(boolean enabled) { synchronized (LOCK) { if (!profilesEnabled) sFollowDriveMode = enabled; } }
+    public static void setFollowDriveMode(boolean enabled) { synchronized (LOCK) { sFollowDriveMode = enabled; } }
 
     public static String engineProfileName(int engineLayout) {
         return ENGINE_PROFILES[clampEngineLayout(engineLayout)];

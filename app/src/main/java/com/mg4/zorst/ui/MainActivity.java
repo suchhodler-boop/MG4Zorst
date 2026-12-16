@@ -59,7 +59,7 @@ import java.util.Locale;
 public final class MainActivity extends Activity {
     private static final int REQUEST_WRITE_STORAGE_FOR_UPDATE = 41;
     private static final int REQUEST_WRITE_STORAGE_FOR_LOG = 42;
-    private static final String FALLBACK_VERSION = "0.2.15";
+    private static final String FALLBACK_VERSION = "0.2.21";
     private static final java.util.concurrent.atomic.AtomicBoolean updating = new java.util.concurrent.atomic.AtomicBoolean();
     private static final String PUBLISHED_VERSION_PREFIX = "Published version: ";
     private static final String RELEASES_LATEST_URL = "https://api.github.com/repos/suchhodler-boop/MG4Zorst/releases/latest";
@@ -163,6 +163,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        cancelDriveTest(true);
         mHandler.removeCallbacks(mStatusTick);
         mHandler.removeCallbacks(mHideGaugeControls);
         super.onPause();
@@ -551,14 +552,14 @@ public final class MainActivity extends Activity {
         boolean turboOk = EngineConfig.supportsTurbo(config.engineLayout);
         Button induction = actionButton("Forced Induction");
         induction.setEnabled(turboOk);
-        induction.setOnClickListener(v -> showInductionDialog());
+        induction.setOnClickListener(v -> { cancelDriveTest(true); showInductionDialog(); });
         controls.addView(induction, matchWrap());
         LinearLayout gears = new LinearLayout(this);
         gears.setOrientation(LinearLayout.HORIZONTAL);
         gears.setGravity(Gravity.CENTER);
         controls.addView(gears, matchWrap());
         Button gearbox = actionButton("Gearbox");
-        gearbox.setOnClickListener(v -> showGearboxDialog());
+        gearbox.setOnClickListener(v -> { cancelDriveTest(true); showGearboxDialog(); });
         gears.addView(gearbox, equalButtonParams());
 
         LinearLayout buttons = new LinearLayout(this);
@@ -568,6 +569,7 @@ public final class MainActivity extends Activity {
 
         Button run = actionButton("Run Test");
         run.setOnClickListener(v -> {
+            cancelDriveTest(false);
             mRunning = true;
             mManualMode = true;
             pushTestSignal(true);
@@ -575,16 +577,48 @@ public final class MainActivity extends Activity {
         });
         buttons.addView(run, equalButtonParams());
 
-        Button turboTest = actionButton("Induction Test");
-        turboTest.setEnabled(turboOk);
-        turboTest.setOnClickListener(v -> {
-            if (!EngineConfig.supportsTurbo(EngineConfig.snapshot().engineLayout)) return;
-            runInductionTest();
+        LinearLayout scenarios = new LinearLayout(this);
+        controls.addView(scenarios, matchWrap());
+        TextView readout = label("", 19, ACCENT);
+        readout.setGravity(Gravity.CENTER);
+        controls.addView(readout, new LinearLayout.LayoutParams(-1,52));
+        Button shiftTest = actionButton("Shift Test");
+        Button turboTest = actionButton("Turbo Test");
+        scenarios.addView(shiftTest, equalButtonParams());
+        scenarios.addView(turboTest, equalButtonParams());
+        shiftTest.setOnClickListener(v -> startDriveTest(true,readout));
+        turboTest.setOnClickListener(v -> startDriveTest(false,readout));
+        Runnable refreshTests = new Runnable() {
+            public void run() {
+                if (!dialog.isShowing()) return;
+                EngineConfig.Snapshot current = EngineConfig.snapshot();
+                boolean boxed = EngineConfig.hasGearbox(current.gearMode);
+                boolean blower = current.inductionMode == EngineConfig.SUPERCHARGER;
+                boolean boosted = blower || current.inductionMode == EngineConfig.TURBO;
+                shiftTest.setVisibility(boxed ? View.VISIBLE : View.GONE);
+                turboTest.setVisibility(boosted ? View.VISIBLE : View.GONE);
+                turboTest.setText(blower ? "Supercharger Test" : "Turbo Test");
+                induction.setEnabled(EngineConfig.supportsTurbo(current.engineLayout));
+                if (driveTest == null) {
+                    String type = boxed ? TRANSMISSIONS[transmissionIndex(current.transmission)] : "Continuous";
+                    readout.setText(EngineConfig.engineName(current.engineLayout) + "   /   " + type);
+                }
+                mHandler.postDelayed(this,250);
+            }
+        };
+        dialog.setOnDismissListener(d -> {
+            mHandler.removeCallbacks(refreshTests);
+            cancelDriveTest(true);
         });
-        buttons.addView(turboTest, equalButtonParams());
 
         Button stop = actionButton("Stop");
         stop.setOnClickListener(v -> {
+            if (driveTest != null) {
+                mSpeed.setProgress(0);
+                mThrottle.setProgress(0);
+                cancelDriveTest(false);
+                SignalState.setSignal(0,0,0,true,-1,SignalState.getSignal().driveMode,0);
+            }
             mRunning = false;
             mManualMode = false;
             Intent intent = new Intent(this, ZorstService.class);
@@ -596,11 +630,12 @@ public final class MainActivity extends Activity {
 
         if (audioDiagnosticsEnabled()) {
             Button route = actionButton("Audio route test");
-            route.setOnClickListener(v -> showAudioRouteDialog());
+            route.setOnClickListener(v -> { cancelDriveTest(true); showAudioRouteDialog(); });
             controls.addView(route, centeredButtonParams());
         }
 
         showDialog(dialog, panel, 1200);
+        refreshTests.run();
     }
 
     private void showSynthModeDialog() {
@@ -708,6 +743,12 @@ public final class MainActivity extends Activity {
             params.rightMargin = 24;
             heading.addView(overrun, 1, params);
         }
+        Button transmission = optionButton(engineTransmissionLabel(snapshot.engineTransmission), false);
+        transmission.setTextSize(18);
+        transmission.setOnClickListener(v -> showEngineTransmission(snapshot.engineLayout, transmission));
+        LinearLayout.LayoutParams transmissionSize = new LinearLayout.LayoutParams(342, 52);
+        transmissionSize.rightMargin = 20;
+        ((LinearLayout)panel.getChildAt(0)).addView(transmission, 1, transmissionSize);
         LinearLayout left = configColumn("Engine");
         int[] engineOptions = {
                 EngineConfig.ENGINE_3_CYL,
@@ -811,7 +852,7 @@ public final class MainActivity extends Activity {
         Button close = actionButton("Close");
         close.setOnClickListener(v -> dialog.dismiss());
         panel.addView(close, centeredButtonParams());
-        showDialog(dialog, panel, 1360);
+        showDialog(dialog, panel, 1660);
     }
 
     private static final String[] PROFILES = {"ECO/Snow", "Normal/Custom", "Sports"};
@@ -825,6 +866,43 @@ public final class MainActivity extends Activity {
     private int baseDashboard;
 
     private static final int[] GEAR_COUNTS = {0, 4, 5, 6};
+    private static final String[] TRANSMISSIONS = {"Inherit", "Classic", "Modern", "DSG", "Race"};
+    // Stored IDs from the first transmission test are independent of menu order.
+    private static final int[] TRANSMISSION_IDS = {-1, 3, 0, 1, 2};
+    private static int transmissionIndex(int id) {
+        for (int i = 0; i < TRANSMISSION_IDS.length; i++) if (TRANSMISSION_IDS[i] == id) return i;
+        return 0;
+    }
+    private static final String[] SHIFT_STYLES = {"Early", "Normal", "Sport", "Hold to limiter"};
+
+    private String engineTransmissionLabel(int type) {
+        String value = type < 0 ? "Global (" + TRANSMISSIONS[transmissionIndex(
+                new EngineConfig.GearboxDefaults().transmission)] + ")" : TRANSMISSIONS[transmissionIndex(type)];
+        return "Transmission: " + value;
+    }
+
+    private void showEngineTransmission(int engine, Button source) {
+        Dialog dialog = settingsDialog();
+        EngineConfig.Snapshot active = EngineConfig.snapshot();
+        String subtitle = EngineConfig.engineName(engine);
+        if (active.profileTransmission >= 0) subtitle += "   /   " + PROFILES[active.profileIndex] + " profile takes priority";
+        LinearLayout panel = dialogPanel("TRANSMISSION", subtitle);
+        int global = new EngineConfig.GearboxDefaults().transmission;
+        for (int i=0; i<TRANSMISSIONS.length; i++) {
+            int type = TRANSMISSION_IDS[i];
+            String name = i == 0 ? "Use global (" + TRANSMISSIONS[transmissionIndex(global)] + ")" : TRANSMISSIONS[i];
+            Button choice = optionButton(name, active.engineTransmission == type);
+            choice.setOnClickListener(v -> {
+                EngineConfig.setEngineTransmission(engine, type);
+                EngineConfig.save(this);
+                source.setText(engineTransmissionLabel(type));
+                dialog.dismiss();
+            });
+            panel.addView(choice, matchButtonParams());
+        }
+        showDialog(dialog, panel, 640);
+    }
+
     private static final String[] GEAR_NAMES = {"Continuous", "4 speed", "5 speed", "6 speed"};
 
     private void showOverrunDialog() {
@@ -948,9 +1026,9 @@ public final class MainActivity extends Activity {
         for (int i=0; i<engines.length; i++) engines[i] = EngineConfig.engineName(i);
         int induction = p.inductionMode == EngineConfig.NONE ? 0 :
                 p.inductionMode == EngineConfig.TURBO ? 1 + p.blowoffStyle : 5 + p.blowerStyle;
-        String[] labels = {"Engine","Induction","Gearbox","Overrun","Dashboard"};
-        String[][] options = {engines, INDUCTION, GEAR_NAMES, OVERRUN, DASHES};
-        int[] selected = {p.engine, induction, p.gears == 0 ? 0 : p.gears-3, p.overrunStyle, p.dashboard};
+        String[] labels = {"Engine","Induction","Gearbox","Overrun","Dashboard","Transmission","Shift style"};
+        String[][] options = {engines, INDUCTION, GEAR_NAMES, OVERRUN, DASHES, TRANSMISSIONS, SHIFT_STYLES};
+        int[] selected = {p.engine, induction, p.gears == 0 ? 0 : p.gears-3, p.overrunStyle, p.dashboard, transmissionIndex(p.transmission), p.shift};
         for (int i=0; i<labels.length; i++) {
             int field = i;
             LinearLayout row = new LinearLayout(this);
@@ -960,7 +1038,7 @@ public final class MainActivity extends Activity {
             value.setTextSize(17);
             value.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             value.setPadding(16,0,12,0);
-            if (!enabled || (i==1 && !EngineConfig.supportsTurbo(p.engine)) || (i==3 && !EngineConfig.supportsOverrun(p.engine))) {
+            if (!enabled || (i>=5 && p.gears==0) || (i==1 && !EngineConfig.supportsTurbo(p.engine)) || (i==3 && !EngineConfig.supportsOverrun(p.engine))) {
                 value.setEnabled(false);
                 value.setAlpha(.55f);
             } else {
@@ -989,6 +1067,8 @@ public final class MainActivity extends Activity {
                                 case 2: p.gears=GEAR_COUNTS[choice]; break;
                                 case 3: p.overrunStyle=choice; break;
                                 case 4: p.dashboard=choice; break;
+                                case 5: p.transmission=TRANSMISSION_IDS[choice]; break;
+                                case 6: p.shift=choice; break;
                             }
                             EngineConfig.setProfile(index,p);
                             if (index == EngineConfig.snapshot().profileIndex) applyProfile();
@@ -1004,7 +1084,7 @@ public final class MainActivity extends Activity {
                 });
             }
             row.addView(value, new LinearLayout.LayoutParams(0,58,1));
-            col.addView(row,new LinearLayout.LayoutParams(-1,72));
+            col.addView(row,new LinearLayout.LayoutParams(-1,60));
         }
         LinearLayout level = new LinearLayout(this);
         level.setGravity(Gravity.CENTER_VERTICAL);
@@ -1033,18 +1113,51 @@ public final class MainActivity extends Activity {
     }
 
     private void showGearboxDialog() {
-        EngineConfig.Snapshot snapshot = EngineConfig.snapshot();
+        EngineConfig.GearboxDefaults snapshot = new EngineConfig.GearboxDefaults();
+        EngineConfig.Snapshot active = EngineConfig.snapshot();
         Dialog dialog = settingsDialog();
         boolean boxed = EngineConfig.hasGearbox(snapshot.gearMode);
-        boolean profile = snapshot.profileIndex >= 0;
-        LinearLayout panel = dialogPanel("GEARBOX", profile ? PROFILES[snapshot.profileIndex] + " profile" : "");
+        String subtitle = "Global default";
+        if (active.profileIndex >= 0) subtitle += "   /   " + PROFILES[active.profileIndex] + " profile active";
+        if (active.profileTransmission >= 0 || active.engineTransmission >= 0) {
+            String scope = active.profileTransmission >= 0 ? "Profile" : EngineConfig.engineName(active.engineLayout);
+            subtitle += "   /   " + scope + " override: " + TRANSMISSIONS[transmissionIndex(active.transmission)];
+        }
+        LinearLayout panel = dialogPanel("GEARBOX", subtitle);
         LinearLayout row = new LinearLayout(this);
-        LinearLayout counts = configColumn("Transmission");
+        LinearLayout types = configColumn("Transmission");
+        LinearLayout counts = configColumn("Gears");
         LinearLayout styles = configColumn("Shift style");
+        row.addView(types, columnParams());
         row.addView(counts, columnParams());
         row.addView(styles, columnParams());
         panel.addView(row, matchWrap());
 
+        LinearLayout tuning = configColumn(TRANSMISSIONS[transmissionIndex(snapshot.transmission)] + " tuning");
+        row.addView(tuning, columnParams());
+        for (int i=1; i<TRANSMISSIONS.length; i++) {
+            int type = TRANSMISSION_IDS[i];
+            Button button = optionButton(TRANSMISSIONS[i], boxed && type == snapshot.transmission);
+            button.setEnabled(boxed);
+            if (!boxed) button.setAlpha(.45f);
+            button.setOnClickListener(v -> {
+                EngineConfig.setGlobalTransmission(type);
+                EngineConfig.save(this);
+                dialog.dismiss();
+                showGearboxDialog();
+            });
+            types.addView(button, matchButtonParams());
+        }
+        if (boxed) {
+            inductionSlider(tuning,"Gear whine",snapshot.gearWhine,false,
+                    value -> EngineConfig.tuneTransmission(snapshot.transmission,0,value));
+            inductionSlider(tuning,"Shift aggression",snapshot.shiftAggression,false,
+                    value -> EngineConfig.tuneTransmission(snapshot.transmission,1,value));
+            inductionSlider(tuning,"Rev matching",snapshot.revMatching,false,
+                    value -> EngineConfig.tuneTransmission(snapshot.transmission,2,value));
+        } else {
+            tuning.addView(label("Continuous / no shifts",18,MUTED),matchWrap());
+        }
         for (int i = 0; i < GEAR_COUNTS.length; i++) {
             int count = GEAR_COUNTS[i];
             Button choice = optionButton(GEAR_NAMES[i], count == snapshot.gearMode);
@@ -1056,7 +1169,13 @@ public final class MainActivity extends Activity {
             });
             counts.addView(choice, matchButtonParams());
         }
-        String[] names = {"Early", "Normal", "Sport", "Hold to limiter"};
+        CheckBox launch = check("Launch control (audio)", EngineConfig.launchAudio);
+        launch.setOnCheckedChangeListener((button, enabled) -> {
+            EngineConfig.launchAudio = enabled;
+            EngineConfig.save(this);
+        });
+        if (EngineConfig.LAUNCH_TEST) counts.addView(launch, matchWrap());
+        String[] names = SHIFT_STYLES;
         for (int i = 0; i < names.length; i++) {
             int mode = i;
             Button choice = optionButton(names[i], boxed && !snapshot.followDriveMode && snapshot.shiftStyle == mode);
@@ -1071,18 +1190,16 @@ public final class MainActivity extends Activity {
             });
             styles.addView(choice, matchButtonParams());
         }
-        if (!profile) {
-            CheckBox follow = check("Follow car drive mode", snapshot.followDriveMode && boxed);
-            follow.setEnabled(boxed);
-            follow.setOnCheckedChangeListener((button, enabled) -> {
-                EngineConfig.setFollowDriveMode(enabled);
-                EngineConfig.save(this);
-                dialog.dismiss();
-                showGearboxDialog();
-            });
-            styles.addView(follow, matchWrap());
-        }
-        showDialog(dialog, panel, 900);
+        CheckBox follow = check("Follow car drive mode", snapshot.followDriveMode && boxed);
+        follow.setEnabled(boxed);
+        follow.setOnCheckedChangeListener((button, enabled) -> {
+            EngineConfig.setFollowDriveMode(enabled);
+            EngineConfig.save(this);
+            dialog.dismiss();
+            showGearboxDialog();
+        });
+        styles.addView(follow, matchWrap());
+        showDialog(dialog, panel, 1480);
     }
 
     private void drawEngineInduction(LinearLayout row, int engine) {
@@ -1530,6 +1647,14 @@ public final class MainActivity extends Activity {
                     EngineConfig.setMaxBoostPsi(actual);
                     EngineConfig.save(MainActivity.this);
                 }
+                if (driveTest != null) {
+                    if (!fromUser) return;
+                    if (seekBar == mMaster) {
+                        SignalState.setMasterVolume(actual / 100f);
+                        return;
+                    }
+                    cancelDriveTest(false);
+                }
                 if (mManualMode) pushTestSignal(false);
             }
 
@@ -1563,24 +1688,67 @@ public final class MainActivity extends Activity {
         startForegroundServiceCompat(intent);
     }
 
-    private void runInductionTest() {
-        if (EngineConfig.snapshot().inductionMode == EngineConfig.NONE) {
-            showInductionDialog();
-            return;
-        }
+    private Runnable driveTest;
+    private boolean resumeCar;
 
-        mRunning = true;
-        mManualMode = true;
-        float master = mMaster == null ? SignalState.getMasterVolume() : mMaster.getProgress() / 100f;
-        sendTestSignal(0.25f, 0f, 18f, master, true);
-        mHandler.postDelayed(() -> sendTestSignal(0.48f, 0f, 34f, master, false), 900);
-        mHandler.postDelayed(() -> sendTestSignal(0.72f, 0f, 58f, master, false), 2200);
-        mHandler.postDelayed(() -> sendTestSignal(0.90f, 0f, 86f, master, false), 3900);
-        mHandler.postDelayed(() -> sendTestSignal(1.00f, 0f, 112f, master, false), 5700);
-        mHandler.postDelayed(() -> sendTestSignal(1.00f, 0f, 128f, master, false), 7600);
-        mHandler.postDelayed(() -> sendTestSignal(0.35f, 0f, 92f, master, false), 9800);
-        mHandler.postDelayed(() -> sendTestSignal(0.00f, 0f, 42f, master, false), 11200);
-        updateStatus();
+    private void cancelDriveTest(boolean finish) {
+        if (driveTest == null) return;
+        mHandler.removeCallbacks(driveTest);
+        if (finish) {
+            mSpeed.setProgress(0);
+            mThrottle.setProgress(0);
+        }
+        driveTest = null;
+        if (!finish || !ZorstService.testing()) return;
+        SignalState.setSignal(0,0,0,true,-1,SignalState.getSignal().driveMode,0);
+        if (resumeCar) startServiceAction(ZorstService.ACTION_START,false);
+        else startService(new Intent(this,ZorstService.class).setAction(ZorstService.ACTION_STOP)
+                .putExtra("immediate",true));
+    }
+
+    private void startDriveTest(boolean shifts, TextView readout) {
+        EngineConfig.Snapshot config = EngineConfig.snapshot();
+        if (shifts ? !EngineConfig.hasGearbox(config.gearMode) : config.inductionMode == EngineConfig.NONE) return;
+        if (driveTest == null) resumeCar = ZorstService.playing() && !ZorstService.testing();
+        cancelDriveTest(false);
+        int mode = SignalState.getSignal().driveMode;
+        mRunning = mManualMode = true;
+        SignalState.setSignal(0,0,0,true,4,mode,0);
+        SignalState.setMasterVolume(mMaster.getProgress()/100f);
+        startServiceAction(ZorstService.ACTION_START,true);
+        long start = android.os.SystemClock.elapsedRealtime();
+        driveTest = new Runnable() {
+            public void run() {
+                float t = (android.os.SystemClock.elapsedRealtime()-start)/1000f;
+                if (!ZorstService.testing()) {
+                    if (t < 1) mHandler.postDelayed(this,40);
+                    else cancelDriveTest(false);
+                    return;
+                }
+                float pull = shifts ? 8f : 6f;
+                float cruise = shifts ? 2f : .6f;
+                float top = shifts ? 150f : 112f;
+                float elapsed = Math.max(0,t-.65f);
+                float lift = elapsed - pull - cruise;
+                if (lift >= 6.5f) {
+                    cancelDriveTest(true);
+                    return;
+                }
+                float speed = top * Math.max(0, Math.min(elapsed/pull, 1-Math.max(0,lift)/6));
+                float pedal = Math.min(1,elapsed/.75f) * (shifts ? .8f : 1f);
+                if (shifts && elapsed > pull) pedal = Math.max(.19f,pedal-(elapsed-pull)*1.5f);
+                if (lift >= 0) pedal = 0;
+                float regen = lift >= 0 && speed > 0 ? .2f : 0;
+                // Update the local synth without sending a service intent for every frame.
+                SignalState.setSignal(pedal,regen,speed,true,4,mode,pedal-regen);
+                mSpeed.setProgress(Math.round(speed));
+                mThrottle.setProgress(Math.round(100*pedal));
+                String gear = EngineConfig.hasGearbox(config.gearMode) ? "Gear " + SignalState.getAudioGear() : "D";
+                readout.setText(gear+"   /   "+Math.round(SignalState.getAudioRpm())+" RPM");
+                mHandler.postDelayed(this,40);
+            }
+        };
+        mHandler.post(driveTest);
     }
 
     private void startServiceAction(String action, boolean manual) {
@@ -1630,7 +1798,10 @@ public final class MainActivity extends Activity {
         if (mCluster != null && mShowingGaugePage) {
             DriveSignal signal = SignalState.getSignal();
             boolean showBoost = EngineConfig.supportsTurbo(config.engineLayout) && config.inductionMode != EngineConfig.NONE;
+            mCluster.setSampleTime(signal.sampleMs);
             mCluster.setEnergy(SignalState.batteryPercent(), signal.powerSigned);
+            mCluster.setLaunchReady(mRunning && !mManualMode && EngineConfig.launchAudio
+                    && signal.launchReady(android.os.SystemClock.elapsedRealtime()));
             mCluster.setValues(rpm, maxRpm, signal.speedKmh, signal.throttle01,
                     displayGear(config), EngineConfig.engineName(config.engineLayout),
                     signal.driveMode < 0 ? (mManualMode ? "TEST" : "DRIVE MODE --") : SignalState.driveModeName(signal.driveMode),
