@@ -4,7 +4,7 @@ MG4Zorst generates engine sound in real time on the MG4 head unit (Android 9 / A
 The sound follows your accelerator input, road speed, engine load and regenerative
 braking. Choose from 18 engine profiles and three instrument layouts.
 
-[Download the latest release: v0.2.21](https://github.com/suchhodler-boop/MG4Zorst/releases/latest)
+[Download the latest release: v0.2.24](https://github.com/suchhodler-boop/MG4Zorst/releases/latest)
 
 **Updating from v0.2.13?** Use **Save APK** and open the file in Downloads,
 or use MG4 Install. Do not use **Update now**.
@@ -15,7 +15,14 @@ Do not uninstall first. The new updater takes effect in v0.2.15 and later.
 
 ![Futuristic dashboard with a blue RPM ribbon, animated road, battery, gear, speed, throttle and boost](docs/screenshots/futuristic.png)
 
-## What's new in 0.2.21
+## What's new in 0.2.24
+
+All three dashboards now open with the controls hidden so the startup animation
+fills the screen. Tap once to reveal Back, layout and speed controls.
+
+[Release notes](https://github.com/suchhodler-boop/MG4Zorst/releases/tag/v0.2.24)
+
+## Version 0.2.21
 
 - Choose Classic, Modern, DSG or Race transmission sounds. Race pairs gear whine with a two-stage mechanical shift.
 - Tune gear whine, shift aggression and rev matching. Set a global gearbox or override it for an engine or drive profile.
@@ -131,8 +138,8 @@ listed above has not yet been confirmed.
 
 ## Instruments
 
-Select **Open instruments** to switch layouts or change the speed unit.
-The controls fade after five seconds. Tap the dashboard to show them again.
+Select **Open instruments**, then tap the dashboard to reveal the controls.
+They fade after five seconds. Tap **Back** or swipe left to return to settings.
 Your layout and units are saved independently of the engine.
 
 Tap **Speed: Raw** to adjust the displayed speed by up to +5% in 0.5% steps.
@@ -245,7 +252,7 @@ Use the Android SDK with platform 28 and a compatible JDK:
 .\tools\sign_release.ps1
 ```
 
-Output: `app/build/outputs/apk/release/MG4Zorst-0.2.21-platform-signed.apk`.
+Output: `app/build/outputs/apk/release/MG4Zorst-0.2.24-platform-signed.apk`.
 The release uses the existing platform key and v1 signing for the MG head unit.
 The APK does not package engine WAV/RAW banks or a native engine-sim core.
 

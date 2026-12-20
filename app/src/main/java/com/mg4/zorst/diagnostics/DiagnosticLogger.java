@@ -61,6 +61,7 @@ public final class DiagnosticLogger {
             sContext = context.getApplicationContext();
             deleteQuietly(new File(appLogFileLocked().getPath() + ".previous"));
             deleteQuietly(new File(downloadsLogFileLocked().getPath() + ".previous"));
+            com.mg4.zorst.telemetry.LaunchTrace.clear();
             deleteQuietly(appLogFileLocked());
             deleteQuietly(downloadsLogFileLocked());
         }
@@ -74,9 +75,8 @@ public final class DiagnosticLogger {
             File downloadsLog = downloadsLogFileLocked();
             if (appLog.exists()) {
                 copy(appLog, downloadsLog);
-            } else if (!downloadsLog.exists()) {
-                append(downloadsLog, line("logging", "no app log existed yet"));
             }
+            append(downloadsLog, com.mg4.zorst.telemetry.LaunchTrace.report());
             return downloadsLog;
         }
     }

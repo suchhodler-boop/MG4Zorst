@@ -59,7 +59,7 @@ import java.util.Locale;
 public final class MainActivity extends Activity {
     private static final int REQUEST_WRITE_STORAGE_FOR_UPDATE = 41;
     private static final int REQUEST_WRITE_STORAGE_FOR_LOG = 42;
-    private static final String FALLBACK_VERSION = "0.2.21";
+    private static final String FALLBACK_VERSION = "0.2.24";
     private static final java.util.concurrent.atomic.AtomicBoolean updating = new java.util.concurrent.atomic.AtomicBoolean();
     private static final String PUBLISHED_VERSION_PREFIX = "Published version: ";
     private static final String RELEASES_LATEST_URL = "https://api.github.com/repos/suchhodler-boop/MG4Zorst/releases/latest";
@@ -87,6 +87,13 @@ public final class MainActivity extends Activity {
     private LinearLayout mGaugeControls;
     private final Runnable mHideGaugeControls = () -> mGaugeControls.animate().alpha(0f)
             .setDuration(260).withEndAction(() -> mGaugeControls.setVisibility(View.INVISIBLE)).start();
+
+    private void hideGaugeControlsNow() {
+        mHandler.removeCallbacks(mHideGaugeControls);
+        mGaugeControls.animate().cancel();
+        mGaugeControls.setAlpha(0f);
+        mGaugeControls.setVisibility(View.INVISIBLE);
+    }
 
     private void revealGaugeControls() {
         mHandler.removeCallbacks(mHideGaugeControls);
@@ -158,7 +165,7 @@ public final class MainActivity extends Activity {
         ZorstService.ensureMonitoring(this, "app resume");
         mHandler.removeCallbacks(mStatusTick);
         mHandler.post(mStatusTick);
-        if (mShowingGaugePage) revealGaugeControls();
+        if (mShowingGaugePage) hideGaugeControlsNow();
     }
 
     @Override
@@ -188,10 +195,14 @@ public final class MainActivity extends Activity {
                 }
             }
         }
-        // Dispatch first so tapping a hidden button's position only reveals the controls.
+        // The tap that opens the dials or switches layout must not reveal the toolbar.
+        boolean onDials = mShowingGaugePage;
+        int style = onDials ? mCluster.getStyle() : -1;
         boolean handled = super.dispatchTouchEvent(event);
-        if (mShowingGaugePage && (event.getAction() == MotionEvent.ACTION_UP
-                || event.getAction() == MotionEvent.ACTION_CANCEL)) revealGaugeControls();
+        if (onDials && mShowingGaugePage && style == mCluster.getStyle()) {
+            if (event.getAction() == MotionEvent.ACTION_UP) revealGaugeControls();
+            else if (event.getAction() == MotionEvent.ACTION_CANCEL) hideGaugeControlsNow();
+        }
         return handled;
     }
 
@@ -419,7 +430,10 @@ public final class MainActivity extends Activity {
     }
 
     private void selectDashboardStyle(int style, Button[] choices) {
-        if (style != mCluster.getStyle()) mCluster.startSequence();
+        if (style != mCluster.getStyle()) {
+            hideGaugeControlsNow();
+            mCluster.startSequence();
+        }
         int index = EngineConfig.snapshot().profileIndex;
         if (index >= 0) {
             EngineConfig.DriveProfile p = EngineConfig.profile(index);
@@ -1174,7 +1188,7 @@ public final class MainActivity extends Activity {
             EngineConfig.launchAudio = enabled;
             EngineConfig.save(this);
         });
-        if (EngineConfig.LAUNCH_TEST) counts.addView(launch, matchWrap());
+        counts.addView(launch, matchWrap());
         String[] names = SHIFT_STYLES;
         for (int i = 0; i < names.length; i++) {
             int mode = i;
@@ -1459,6 +1473,9 @@ public final class MainActivity extends Activity {
         status.setPadding(14, 12, 14, 12);
         status.setBackground(round(Color.rgb(12, 14, 18), 10, Color.rgb(54, 62, 72)));
         panel.addView(status, matchWrap());
+        if (snapshot.verboseLogging) {
+            panel.addView(label(com.mg4.zorst.telemetry.LaunchTrace.summary(), 14, TEXT), matchWrap());
+        }
         String updateFailure = UpdateInstaller.lastFailure(this);
         if (!updateFailure.isEmpty()) panel.addView(label(updateFailure, 15, TEXT), matchWrap());
 
@@ -1826,8 +1843,7 @@ public final class MainActivity extends Activity {
 
     private void showGaugePage(boolean show) {
         mShowingGaugePage = show;
-        if (show) revealGaugeControls();
-        else mHandler.removeCallbacks(mHideGaugeControls);
+        hideGaugeControlsNow();
         applyFullscreen();
         if (mMainPage != null) {
             mMainPage.setVisibility(show ? View.GONE : View.VISIBLE);

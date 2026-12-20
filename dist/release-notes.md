@@ -1,9 +1,7 @@
-## What's new in 0.2.21
+## What's new in 0.2.24
 
-- Choose Classic, Modern, DSG or Race transmission sounds. Race pairs gear whine with a two-stage mechanical shift.
-- Tune gear whine, shift aggression and rev matching. Set a global gearbox or override it for an engine or drive profile.
-- Try the Shift Test in the Test menu. Turbo Test now appears only when a turbo is active.
-- Fixed the power meter showing positive power during regenerative braking.
+- Added launch audio and a LAUNCH READY indicator. Enabled by default, with an option under Gearbox to switch it off. This changes simulated sound only, not vehicle behaviour.
+- Classic, Digital and Futuristic dashboards now start with all buttons hidden, including Back. Tap once to reveal the controls.
 
 ## Installation
 

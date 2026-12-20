@@ -342,8 +342,7 @@ public final class EngineConfig {
     private static boolean sAutoStartDrive = false;
     private static boolean sStartSounds;
     private static final float[] sEngineVolume = new float[ENGINE_COUNT];
-    public static final boolean LAUNCH_TEST = false;
-    public static volatile boolean launchAudio;
+    public static volatile boolean launchAudio = true;
     private static boolean sLoggingEnabled = false;
     private static boolean sVerboseLogging = false;
 
@@ -430,7 +429,7 @@ public final class EngineConfig {
                         p.getFloat(key("engine_volume", i), legacyVolume)));
             }
             for (InductionSettings settings : induction) settings.load(p);
-            launchAudio = LAUNCH_TEST && p.getBoolean("launch_audio_test", false);
+            launchAudio = p.getBoolean("launch_audio", p.getBoolean("launch_audio_test", true));
             sLoggingEnabled = p.getBoolean("logging_enabled", false);
             sVerboseLogging = p.getBoolean("verbose_logging", false);
             int[] gearModes = {4, 5, 6};
@@ -504,7 +503,7 @@ public final class EngineConfig {
             e.remove("synth_cabin");
             e.remove("soundsim_cabin");
             e.putBoolean("synth_follow_drive", sFollowDriveMode);
-            if (LAUNCH_TEST) e.putBoolean("launch_audio_test", launchAudio);
+            e.putBoolean("launch_audio", launchAudio);
             e.putBoolean("logging_enabled", sLoggingEnabled);
             e.putBoolean("verbose_logging", sVerboseLogging);
             int[] gearModes = {4, 5, 6};

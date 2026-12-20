@@ -114,18 +114,26 @@ public final class Mg4SignalProvider {
         }
 
         boolean trace = DiagnosticLogger.isVerbose();
-        boolean candidate = EngineConfig.launchAudio && gear == 4 && (speed < 2 || previous != LaunchControl.Phase.OFF);
+        boolean audioEnabled = EngineConfig.launchAudio;
+        boolean candidate = gear == 4 && (speed < 2 || previous != LaunchControl.Phase.OFF)
+                && audioEnabled;
         float pressure = candidate || trace ? readInteger(BRAKE_PRESSURE) : Float.NaN;
         if ((candidate || trace) && (lastFlags == 0 || now - lastFlags >= 250)) {
             lastFlags = now;
             brakeValid = readInteger(BRAKE_VALID);
             powerValid = readInteger(POWER_VALID);
         }
-        LaunchControl.Phase phase = launch.update(now, candidate && ready && brakeValid != 0
-                && powerValid != 0 && rawGear == 4, gear, rawSpeed, rawAccelDecel / 100f,
+        // Both status fields stayed zero across 11,700 MG samples, including
+        // live pedal and pressure changes. Log them, but gate audio on raw values.
+        LaunchControl.Phase phase = launch.update(now, candidate && audioEnabled && ready
+                && rawGear == 4, gear, rawSpeed, rawAccelDecel / 100f,
                 rawPowerPercent, pressure);
         DriveSignal signal = new DriveSignal(pedal, regen, speed, ready, gear, driveMode, powerSigned, now, phase);
         SignalState.publish(signal);
+        if (trace) {
+            LaunchTrace.record(now, audioEnabled, ready, rawGear, rawSpeed, rawAccelDecel, rawPowerPercent,
+                    pressure, brakeValid, powerValid, phase, previous);
+        }
         boolean transition = phase != previous;
         if (phase == LaunchControl.Phase.READY && transition) armedAt = now;
         if (transition || (trace && (now - lastTrace >= (candidate ? 50 : 100)
@@ -136,7 +144,7 @@ public final class Mg4SignalProvider {
                     + " rawPct=" + rawPowerPercent + " valid=" + powerValid + " signed=" + powerSigned
                     + " regen=" + regen + " lastDrawn=" + DiagnosticLogger.lastGauge
                     + " speed=" + rawSpeed + " gear=" + rawGear + " pedalPct=" + rawAccelDecel
-                    + " brake=" + pressure + " brakeValid=" + brakeValid
+                    + " brake=" + pressure + " brakeValid=" + brakeValid + " launchAudio=" + audioEnabled
                     + " rpm=" + Math.round(SignalState.getAudioRpm()) + " " + previous + "->" + phase
                     + (phase == LaunchControl.Phase.RELEASE ? " sinceReadyMs=" + (now - armedAt) : ""));
         }
