@@ -56,7 +56,8 @@ public final class ZorstService extends Service {
     }
 
     private final PlaybackOverride override = new PlaybackOverride();
-    private boolean localStop;
+    // True while the override came from a Start or Stop tap in this app, so it survives external control being off.
+    private boolean localOverride;
     private void notifyPlayback() {
         ControlReceiver.publish(this, EngineConfig.snapshot(), false);
     }
@@ -169,7 +170,7 @@ public final class ZorstService extends Service {
         if (ACTION_STOP.equals(action) && automatic) {
             // Stop playback for this trip without losing the next Park -> Drive.
             startForeground(NOTIFICATION_ID, buildNotification());
-            localStop = !external;
+            localOverride = !external;
             mManualMode = false;
             override.stop(SignalState.getSignal().gear == 1);
             if (playing() && config.startSounds && !intent.getBooleanExtra("immediate", false)) fadeStop(0);
@@ -198,17 +199,19 @@ public final class ZorstService extends Service {
         if (ACTION_MONITOR.equals(action) && intent != null && intent.hasExtra(EXTRA_MANUAL)) {
             // The user explicitly changed the automation switches.
             override.clear();
-            localStop = false;
+            localOverride = false;
         }
         if (ACTION_START.equals(action)) {
-            localStop = false;
+            boolean test = intent != null && intent.getBooleanExtra(EXTRA_MANUAL, false);
+            localOverride = !external && !test;
             if (external) {
                 override.start();
                 if (mManualMode) SignalState.setSignal(0, 0, 0, true);
                 mManualMode = false;
                 mSignalProvider.read(this);
                 SignalState.setMasterVolume(EngineConfig.snapshot().carVolume);
-            } else override.clear();
+            } else if (test) override.clear();
+            else override.start();   // Start in Park plays until the car next leaves and returns to Park.
         }
         if (mStopping && (mStopServiceId != 0 || ACTION_START.equals(action))) cancelFade();
         if (intent != null) {
@@ -275,7 +278,7 @@ public final class ZorstService extends Service {
     private void applyAutoStart(EngineConfig.Snapshot config) {
         if (mManualMode) return;
         DriveSignal signal = SignalState.getSignal();
-        if (!localStop && !ControlReceiver.enabled(this)) override.clear();
+        if (!localOverride && !ControlReceiver.enabled(this)) override.clear();
         if (override.suppress(config.autoStartDrive, signal.ready, signal.gear)) return;
         if (mStopping && (!config.autoStartDrive || (signal.gear >= 2 && signal.gear <= 4))) cancelFade();
         if (config.autoStartDrive) {

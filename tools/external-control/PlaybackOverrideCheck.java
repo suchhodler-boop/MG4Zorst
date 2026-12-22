@@ -24,6 +24,19 @@ public final class PlaybackOverrideCheck {
         session.stop(false);
         session.clear();
         assert !session.suppress(true, true, 4);
+        // Start tapped in Park with Start in Drive on: holds over many polls, ends at the first gear.
+        session.start();
+        for (int gear : new int[]{1, 1, -1, 1}) assert session.suppress(true, true, gear);
+        assert !session.suppress(true, true, 3);
+        assert !session.suppress(true, true, 1);
+        // Start then Stop in Park stays silent until the next driving gear.
+        session.start();
+        session.stop(true);
+        assert session.suppress(true, true, 1);
+        assert !session.suppress(true, true, 4);
+        // Without Start in Drive a start never holds anything back.
+        session.start();
+        assert !session.suppress(false, true, 1);
         System.out.println("PASS: drive/park, ready, manual start, unknown gear, session reset");
     }
 }
