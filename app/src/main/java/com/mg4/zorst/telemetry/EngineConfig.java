@@ -30,7 +30,7 @@ public final class EngineConfig {
             "f1v10", "futuristic", "dieseli6", "flat6", "v8tt", "futuristicb"
     };
     private static final String[] ENGINE_NAMES = {
-            "Inline 3", "I4 Hot Hatch", "Flat 4", "Inline 6", "V8 Flat", "V8 Cross",
+            "Inline 3", "Inline 4", "Flat 4", "Inline 6", "V8 Flat", "V8 Cross",
             "V10", "V12", "Mazda 13B", "Volvo I5", "V6", "Turbo 4", "F1 V10", "Futuristic",
             "Diesel I6", "Flat 6", "TT V8", "Orbit EV"
     };
@@ -261,7 +261,7 @@ public final class EngineConfig {
             blowerStyle = clampPercent(blowerStyle,0,2);
             transmission = clampPercent(transmission,-1,3);
             gears = clampGearMode(gears);
-            dashboard = clampPercent(dashboard,0,2);
+            dashboard = clampPercent(dashboard,0,3);
             overrunStyle = supportsOverrun(engine) ? clampPercent(overrunStyle,0,3) : 0;
             volume = clampPercent(volume,0,500);
             shift = clampShiftStyle(shift);

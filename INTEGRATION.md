@@ -7,7 +7,7 @@ button to MG4Dash. No activity launch or service binding is needed.
 
 ## Setup
 
-1. Install MG4Zorst, open it once, then enable **Startup > Allow external app control**.
+1. Install MG4Zorst, open it once, then enable **Sound & startup > Other apps can control sound**.
    This switch is off by default, independent of Drive Profiles. A remote app
    cannot enable it.
 2. Declare this permission in the client manifest, outside the application:
@@ -96,7 +96,7 @@ No extras are needed for playback or state requests.
 | SET_ENGINE | String `engine` from the table below. |
 | SET_INDUCTION | Int `induction`: -1 inherit global, 0 NA, 1 Turbo, 2 Supercharger. Optional Int `style` only for 1 or 2. |
 | SET_OVERRUN | Int `overrun`: -1 inherit global, 0 Off, 1 Subtle, 2 Sport, 3 Aggressive. |
-| SET_VOLUME | Int `volume` 0..100, the percentage of the car-mode slider's full range. 40 means 200 on the 0..500 scale. Not Android media volume or manual test volume. |
+| SET_VOLUME | Int `volume` 0..100, the same percentage as the Engine volume slider. Not Android media volume or manual test volume. |
 | SET_PROFILES | Boolean `profiles`. Changes whether saved drive profiles are applied; does not change the car's drive mode. |
 
 Turbo styles: 0 Standard BOV, 1 Flutter, 2 Surge, 3 Snap.
@@ -106,7 +106,7 @@ outside profiles resets its pulley to that style's default, like the app.
 
 | Engine | ID | Engine | ID |
 | --- | --- | --- | --- |
-| Inline 3 | r3 | I4 Hot Hatch | r4 |
+| Inline 3 | r3 | Inline 4 | r4 |
 | Flat 4 | boxer | Inline 6 | r6 |
 | V8 Flat | v8flat | V8 Cross | v8 |
 | V10 | v10 | V12 | v12 |

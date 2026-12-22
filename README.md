@@ -2,9 +2,10 @@
 
 MG4Zorst generates engine sound in real time on the MG4 head unit (Android 9 / API 28).
 The sound follows your accelerator input, road speed, engine load and regenerative
-braking. Choose from 18 engine profiles and three instrument layouts.
+braking. Choose from 18 engines and three dashboard layouts, including dark
+and white versions of the Classic dials.
 
-[Download the latest release: v0.2.25](https://github.com/suchhodler-boop/MG4Zorst/releases/latest) | [Release history](https://github.com/suchhodler-boop/MG4Zorst/releases)
+[Download the latest release: v0.2.26](https://github.com/suchhodler-boop/MG4Zorst/releases/latest) | [Release history](https://github.com/suchhodler-boop/MG4Zorst/releases)
 
 **Updating from v0.2.13?** Use **Save APK** and open the file in Downloads,
 or use MG4 Install. Do not use **Update now**.
@@ -13,7 +14,20 @@ or use MG4 Install. Do not use **Update now**.
 signed APK from GitHub in a browser and open it. Install over your existing app.
 Do not uninstall first. The new updater takes effect in v0.2.15 and later.
 
-![Futuristic dashboard with a blue RPM ribbon, animated road, battery, gear, speed, throttle and boost](docs/screenshots/futuristic.png)
+![Main page with engine arrows, Start, Dials and six settings buttons](docs/screenshots/main.png)
+
+Use the arrows to change engines, **Start** or **Stop** to control the sound,
+and **Dials** to open the dashboard. With profiles enabled, the name under
+the engine tells you which drive profile you're editing.
+
+| Button | What you can change |
+| --- | --- |
+| Engine | Pick an engine and tap **Tune** for cam, idle, overrun and maximum RPM. |
+| Turbo | Choose no boost, a turbo or a supercharger, and adjust the sound. |
+| Gearbox | Set transmission sound, gears, shift style and launch audio. |
+| Drive profiles | Choose settings and a dashboard for Eco, Normal and Sports. |
+| Sound & startup | Adjust engine, turbo and blow-off volumes and automatic startup. |
+| More | Open Test drive, Diagnostics or Updates. |
 
 ## Compatibility
 
@@ -29,11 +43,14 @@ listed above has not yet been confirmed.
 
 ## Engines
 
-![Engine configuration with all 18 profiles and the per-engine sound controls](docs/screenshots/engines.png)
+![Engine page with all 18 engines in groups, the selected engine and the Tune button](docs/screenshots/engines.png)
+
+Pick an engine from its group, then use **Tune** for cam, idle, overrun and
+maximum RPM. **Only** followed by the engine name keeps a choice to that engine.
 
 | Profile group | Engines |
 | --- | --- |
-| Inline | Inline 3, I4 Hot Hatch, Turbo 4, Volvo I5, Inline 6, Diesel I6 |
+| Inline | Inline 3, Inline 4, Turbo 4, Volvo I5, Inline 6, Diesel I6 |
 | Flat | Flat 4, Flat 6 |
 | V engines | V6, V8 Flat, V8 Cross, TT V8, V10, F1 V10, V12 |
 | Rotary | Mazda 13B |
@@ -41,7 +58,7 @@ listed above has not yet been confirmed.
 
 ## Instruments
 
-Select **Open instruments**, then tap the dashboard to reveal the controls.
+Select **Dials**, or swipe right on the main page, then tap the dashboard to reveal the controls.
 They fade after five seconds. Tap **Back** or swipe left to return to settings.
 Your layout and units are saved independently of the engine.
 
@@ -49,28 +66,36 @@ Tap **Speed: Raw** to adjust the displayed speed by up to +5% in 0.5% steps.
 This does not affect engine sound or gear shifts. Choose **Use raw speed** to reset.
 
 The battery gauge shows the vehicle's charge, or `--%` when unavailable.
-The screenshots use simulated driving data at 1920 x 720. The Futuristic
-dashboard is shown at the top of this page.
+The screenshots show the 1920 x 720 dashboard on the emulator.
 
-![Classic dashboard with speedometer, tachometer, battery and boost gauges](docs/screenshots/classic.png)
+**Classic White and Classic Dark**. Hold a finger on the Classic dials to
+choose **White** for light faces with red needles or **Dark** for black faces.
+To save a different look for each drive mode, open **Drive profiles**, select
+a profile and tap **Dashboard**. Choose Classic Dark, Classic White, Digital
+or Futuristic from the four previews.
+
+![Classic dashboard with white dials and red needles](docs/screenshots/classic-white.png)
+![Classic dashboard with dark dials, battery and boost gauges](docs/screenshots/classic.png)
+
+**Digital and Futuristic**
+
 ![Digital dashboard with RPM strip, speed, gear, boost and battery level](docs/screenshots/digital.png)
+![Futuristic dashboard with a blue RPM ribbon, animated road, battery, gear, speed, throttle and boost](docs/screenshots/futuristic.png)
 
-## Startup
+## Sound And Startup
 
-**Open dials when app opens** opens the saved dashboard. **Startup & shutdown
+Every volume is on this page, from 0 to 100%. **Open dials first** opens the saved dashboard. **Start and stop
 sounds** adds an engine-specific start and a short rundown. Both are optional
 and independent of the automatic playback settings.
 
-![Startup and volume settings with both new options enabled](docs/screenshots/startup.png)
+![Sound and startup page with engine, turbo and blow-off volumes and five switches](docs/screenshots/startup.png)
 
-Enable **Startup > Allow external app control** to let compatible dashboard
+Enable **Sound & startup > Other apps can control sound** to let compatible dashboard
 apps control sound and receive playback state. This is off by default and
 requires client support. See the [integration guide](INTEGRATION.md) for
 the permission, commands, Kotlin example and profile behaviour.
 
 ## Audio and controls
-
-![Main controls](docs/screenshots/main.png)
 
 The procedural renderer and six-speed powertrain live in the `audio/engine` package. The V6 has six evenly spaced firing events and separate
 bank exhaust paths. Turbo 4 has its own exhaust profile and uses the existing
@@ -82,11 +107,14 @@ Race uses three short CC0 recordings for the mechanical shift, not engine loops:
 [Thud2](https://freesound.org/people/BMacZero/sounds/96137/) by BMacZero and
 [Box with Metal Latches Hit](https://freesound.org/people/suspensiondigital/sounds/389704/) by suspensiondigital.
 
-Per-engine lumpy cam, lumpy idle and maximum RPM are retained. Source gain is
-0-500%, with a 200% default; cabin mix is fixed at 100%. Choose Classic, Modern, DSG or Race for the transmission sound. Shift styles include Early,
-Normal, Sport and Hold to limiter, with an option to follow the car drive mode.
+Per-engine lumpy cam, lumpy idle and maximum RPM are retained. Engine volume
+defaults to 40%; cabin mix is fixed at 100%. Choose Classic, Modern, DSG or Race for the transmission sound. Shift styles include Early,
+Normal, Sport and Limiter, with an option to follow the car drive mode.
 
-Diagnostics > Output device selects a preferred exposed output independently of
+With Drive Profiles on, changes on the settings pages save to the active profile,
+which is named at the top of the page.
+
+More > Diagnostics > Output device selects a preferred exposed output independently of
 the stream. Requested and actual routing are displayed separately. A missing
 device requests system default while retaining its saved preference. Bluetooth
 and rear-speaker routing depend on the head unit. App volume does not set global
@@ -108,7 +136,7 @@ Use the Android SDK with platform 28 and a compatible JDK:
 .\tools\sign_release.ps1
 ```
 
-Output: `app/build/outputs/apk/release/MG4Zorst-0.2.25-platform-signed.apk`.
+Output: `app/build/outputs/apk/release/MG4Zorst-0.2.26-platform-signed.apk`.
 The release uses the existing platform key and v1 signing for the MG head unit.
 The APK does not package engine WAV/RAW banks or a native engine-sim core.
 

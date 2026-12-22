@@ -59,9 +59,8 @@ import java.util.Locale;
 public final class MainActivity extends Activity {
     private static final int REQUEST_WRITE_STORAGE_FOR_UPDATE = 41;
     private static final int REQUEST_WRITE_STORAGE_FOR_LOG = 42;
-    private static final String FALLBACK_VERSION = "0.2.25";
+    private static final String FALLBACK_VERSION = "0.2.26";
     private static final java.util.concurrent.atomic.AtomicBoolean updating = new java.util.concurrent.atomic.AtomicBoolean();
-    private static final String PUBLISHED_VERSION_PREFIX = "Published version: ";
     private static final String RELEASES_LATEST_URL = "https://api.github.com/repos/suchhodler-boop/MG4Zorst/releases/latest";
     private static final int BG = Color.rgb(10, 12, 15);
     private static final int PANEL = Color.rgb(22, 25, 31);
@@ -70,10 +69,7 @@ public final class MainActivity extends Activity {
     private static final int MUTED = Color.rgb(148, 158, 168);
     private static final int ACCENT = Color.rgb(69, 213, 166);
 
-    private TextView mStatus;
-    private TextView mTelemetry;
-    private TextView mCurrentEngine, mEngineSummary;
-    private View mMainPage;
+    private MenuView mMainPage;
     private View mGaugePage;
     private GaugeClusterView mCluster;
     private SeekBar mThrottle;
@@ -85,6 +81,12 @@ public final class MainActivity extends Activity {
     private boolean mUpdatePromptShowing;
     private boolean mShowingGaugePage;
     private LinearLayout mGaugeControls;
+    private TextView mGaugeTitle;
+    private final Runnable mHoldDials = () -> {
+        mHeld = true;
+        showDialColours();
+    };
+    private boolean mHeld;
     private final Runnable mHideGaugeControls = () -> mGaugeControls.animate().alpha(0f)
             .setDuration(260).withEndAction(() -> mGaugeControls.setVisibility(View.INVISIBLE)).start();
 
@@ -154,6 +156,7 @@ public final class MainActivity extends Activity {
             for (int i = settingsDialogs.size() - 1; i >= 0; i--) {
                 settingsDialogs.get(i).dismiss();
             }
+            mMainPage.open(MenuView.HOME);
             if (!mShowingGaugePage) showGaugePage(true);
         }
     }
@@ -171,6 +174,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         cancelDriveTest(true);
+        mHandler.removeCallbacks(mHoldDials);
         mHandler.removeCallbacks(mStatusTick);
         mHandler.removeCallbacks(mHideGaugeControls);
         super.onPause();
@@ -181,12 +185,21 @@ public final class MainActivity extends Activity {
         if (event.getAction() == MotionEvent.ACTION_DOWN) {
             mTouchDownX = event.getX();
             mTouchDownY = event.getY();
+            mHeld = false;
             if (mShowingGaugePage) mHandler.removeCallbacks(mHideGaugeControls);
-        } else if (event.getAction() == MotionEvent.ACTION_UP) {
+            boolean toolbar = mGaugeControls.getVisibility() == View.VISIBLE && event.getY() < mGaugeControls.getBottom();
+            if (mShowingGaugePage && !toolbar && classic(mCluster.getStyle())) mHandler.postDelayed(mHoldDials, 650);
+        } else if (event.getAction() != MotionEvent.ACTION_MOVE
+                || Math.hypot(event.getX() - mTouchDownX, event.getY() - mTouchDownY) > 30) {
+            mHandler.removeCallbacks(mHoldDials);
+        }
+        if (event.getAction() == MotionEvent.ACTION_UP && !mHeld) {
             float deltaX = event.getX() - mTouchDownX;
             float deltaY = event.getY() - mTouchDownY;
             if (Math.abs(deltaX) > 140f && Math.abs(deltaY) < 90f) {
-                if (deltaX > 0f && !mShowingGaugePage) {
+                // Inner pages have sliders, so only the main page swipes to the dials.
+                if (deltaX > 0f && !mShowingGaugePage && mMainPage.home()) {
+                    mMainPage.release();
                     showGaugePage(true);
                     return true;
                 } else if (deltaX < 0f && mShowingGaugePage) {
@@ -200,7 +213,7 @@ public final class MainActivity extends Activity {
         int style = onDials ? mCluster.getStyle() : -1;
         boolean handled = super.dispatchTouchEvent(event);
         if (onDials && mShowingGaugePage && style == mCluster.getStyle()) {
-            if (event.getAction() == MotionEvent.ACTION_UP) revealGaugeControls();
+            if (event.getAction() == MotionEvent.ACTION_UP && !mHeld) revealGaugeControls();
             else if (event.getAction() == MotionEvent.ACTION_CANCEL) hideGaugeControlsNow();
         }
         return handled;
@@ -208,7 +221,7 @@ public final class MainActivity extends Activity {
 
     private FrameLayout buildShell() {
         FrameLayout shell = new FrameLayout(this);
-        mMainPage = buildLayout();
+        mMainPage = buildMenu();
         mGaugePage = buildGaugeLayout();
         mGaugePage.setVisibility(View.GONE);
         shell.addView(mMainPage, new FrameLayout.LayoutParams(
@@ -217,122 +230,62 @@ public final class MainActivity extends Activity {
         shell.addView(mGaugePage, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
-        View.OnTouchListener swipe = (view, event) -> {
-            if (event.getAction() == MotionEvent.ACTION_DOWN) {
-                mTouchDownX = event.getX();
-                return false;
-            }
-            if (event.getAction() == MotionEvent.ACTION_UP) {
-                float delta = event.getX() - mTouchDownX;
-                if (delta > 120f && !mShowingGaugePage) {
-                    showGaugePage(true);
-                } else if (delta < -120f && mShowingGaugePage) {
-                    showGaugePage(false);
-                }
-                return false;
-            }
-            return false;
-        };
-        mMainPage.setOnTouchListener(swipe);
-        mGaugePage.setOnTouchListener(swipe);
-
         return shell;
     }
 
-    private LinearLayout buildLayout() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(48, 28, 48, 20);
-        root.setBackgroundColor(BG);
-        LinearLayout header = new LinearLayout(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView icon = new ImageView(this);
-        icon.setImageResource(com.mg4.zorst.R.drawable.ic_exhaust_tile);
-        icon.setContentDescription("MG4Zorst icon");
-        icon.setTooltipText("MG4Zorst");
-        icon.setOnClickListener(v -> onDiagnosticIconTap());
-        LinearLayout.LayoutParams iconLayout = new LinearLayout.LayoutParams(52, 52);
-        iconLayout.rightMargin = 18;
-        header.addView(icon, iconLayout);
-        TextView brand = label("MG4 EXHAUST", 30, TEXT);
-        brand.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
-        header.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
-        mStatus = label("Stopped", 18, ACCENT);
-        header.addView(mStatus, new LinearLayout.LayoutParams(-2, -2));
-        root.addView(header, new LinearLayout.LayoutParams(-1, 68));
-        View rule = new View(this); rule.setBackgroundColor(Color.rgb(48,60,65));
-        root.addView(rule, new LinearLayout.LayoutParams(-1, 1));
-
-        LinearLayout content = new LinearLayout(this);
-        content.setPadding(0, 32, 0, 24);
-        LinearLayout live = new LinearLayout(this);
-        live.setOrientation(LinearLayout.VERTICAL);
-        live.setPadding(0, 6, 48, 0);
-        live.addView(label("CURRENT ENGINE", 16, MUTED), matchWrap());
-        mCurrentEngine = label("", 32, TEXT);
-        mCurrentEngine.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
-        live.addView(mCurrentEngine, matchWrap());
-        mEngineSummary = label("", 18, MUTED);
-        live.addView(mEngineSummary, matchWrap());
-        mTelemetry = label("Telemetry: waiting", 14, MUTED);
-        mTelemetry.setMaxLines(3);
-        mTelemetry.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        live.addView(mTelemetry, new LinearLayout.LayoutParams(-1, 78));
-        View space = new View(this);
-        live.addView(space, new LinearLayout.LayoutParams(1, 0, 1));
-        Button dials = optionButton("Open instruments", true);
-        dials.setTextSize(22);
-        dials.setOnClickListener(v -> showGaugePage(true));
-        live.addView(dials, new LinearLayout.LayoutParams(-1, 74));
-        LinearLayout power = new LinearLayout(this);
-        Button start = actionButton("Start");
-        start.setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_media_play,0,0,0);
-        start.setOnClickListener(v -> { mRunning=true; mManualMode=false; startServiceAction(ZorstService.ACTION_START,false); updateStatus(); });
-        Button stop = actionButton("Stop");
-        stop.setOnClickListener(v -> { mRunning=false; mManualMode=false; startService(new Intent(this,ZorstService.class).setAction(ZorstService.ACTION_STOP)); updateStatus(); });
-        power.addView(start,equalButtonParams());power.addView(stop,equalButtonParams());
-        live.addView(power,matchWrap());
-        content.addView(live,new LinearLayout.LayoutParams(0,-1,0.37f));
-
-        LinearLayout settings = new LinearLayout(this);
-        settings.setOrientation(LinearLayout.VERTICAL);
-        settings.addView(label("CONFIGURATION",16,MUTED),matchWrap());
-        String[] titles={"Engine","Gearbox","Forced Induction","Overrun","Drive Profiles","Startup","Test","Diagnostics"};
-        int[] icons={android.R.drawable.ic_menu_manage,android.R.drawable.ic_menu_sort_by_size,
-                android.R.drawable.ic_menu_compass,android.R.drawable.ic_menu_recent_history,
-                android.R.drawable.ic_menu_myplaces,android.R.drawable.ic_lock_power_off,
-                android.R.drawable.ic_media_play,android.R.drawable.ic_menu_info_details};
-        Runnable[] actions={this::showEngineConfigDialog,this::showGearboxDialog,this::showInductionDialog,
-                this::showOverrunDialog,this::showProfiles,this::showStartupDialog,this::showTestDialog,this::showDiagnosticsDialog};
-        for(int row=0;row<4;row++) {
-            LinearLayout pair=new LinearLayout(this);
-            for(int col=0;col<2;col++) {
-                int at=row*2+col;
-                Button button=menuButton(titles[at]);
-                button.setGravity(Gravity.LEFT|Gravity.CENTER_VERTICAL);
-                button.setPadding(28,0,28,0);
-                button.setTextSize(24);
-                button.setCompoundDrawablesWithIntrinsicBounds(icons[at],0,0,0);
-                button.setCompoundDrawablePadding(22);
-                button.setOnClickListener(v -> actions[at].run());
-                LinearLayout.LayoutParams item=new LinearLayout.LayoutParams(0,-1,1);
-                item.setMargins(col==0?0:8,8,col==0?8:0,8);
-                pair.addView(button,item);
+    private MenuView buildMenu() {
+        return new MenuView(this, new MenuView.Host() {
+            public void changed() {
+                EngineConfig.save(MainActivity.this);
+                volume();
+                updateStatus();
             }
-            settings.addView(pair,new LinearLayout.LayoutParams(-1,0,1));
-        }
-        content.addView(settings,new LinearLayout.LayoutParams(0,-1,.63f));
-        root.addView(content,new LinearLayout.LayoutParams(-1,0,1));
-        View bottomRule=new View(this);bottomRule.setBackgroundColor(Color.rgb(48,60,65));
-        root.addView(bottomRule,new LinearLayout.LayoutParams(-1,1));
-        LinearLayout footer=new LinearLayout(this);footer.setGravity(Gravity.CENTER_VERTICAL);
-        Button update=actionButton("Check for Update");update.setOnClickListener(v->checkForUpdates(true));
-        footer.addView(update,new LinearLayout.LayoutParams(240,54));
-        TextView version=label(PUBLISHED_VERSION_PREFIX+currentVersion(),16,MUTED);
-        version.setGravity(Gravity.RIGHT);
-        footer.addView(version,new LinearLayout.LayoutParams(0,-2,1));
-        root.addView(footer,new LinearLayout.LayoutParams(-1,72));
-        return root;
+            public void volume() {
+                if (!mManualMode) SignalState.setMasterVolume(EngineConfig.snapshot().carVolume);
+            }
+            public void play(boolean on) {
+                mRunning = on;
+                mManualMode = false;
+                if (on) startServiceAction(ZorstService.ACTION_START, false);
+                else startService(new Intent(MainActivity.this, ZorstService.class).setAction(ZorstService.ACTION_STOP));
+            }
+            public boolean option(int option) {
+                EngineConfig.Snapshot config = EngineConfig.snapshot();
+                switch (option) {
+                    case MenuView.START_ON: return config.autoStartOn;
+                    case MenuView.START_DRIVE: return config.autoStartDrive;
+                    case MenuView.DIALS_FIRST:
+                        return getSharedPreferences("dashboard", MODE_PRIVATE).getBoolean("openOnLaunch", false);
+                    case MenuView.START_SOUNDS: return config.startSounds;
+                    default: return ControlReceiver.enabled(MainActivity.this);
+                }
+            }
+            public void option(int option, boolean on) {
+                EngineConfig.Snapshot config = EngineConfig.snapshot();
+                switch (option) {
+                    case MenuView.START_ON: EngineConfig.setAutoStart(on, config.autoStartDrive); break;
+                    case MenuView.START_DRIVE: EngineConfig.setAutoStart(config.autoStartOn, on); break;
+                    case MenuView.DIALS_FIRST:
+                        getSharedPreferences("dashboard", MODE_PRIVATE).edit().putBoolean("openOnLaunch", on).apply();
+                        return;
+                    case MenuView.START_SOUNDS: EngineConfig.setStartSounds(on); break;
+                    default: ControlReceiver.setEnabled(MainActivity.this, on); return;
+                }
+                EngineConfig.save(MainActivity.this);
+                if (option != MenuView.START_SOUNDS) startServiceAction(ZorstService.ACTION_MONITOR, false);
+            }
+            public void open(int action) {
+                switch (action) {
+                    case MenuView.SHOW_DIALS: showGaugePage(true); break;
+                    case MenuView.SHOW_PROFILES: showProfiles(); break;
+                    case MenuView.SHOW_TEST: showTestDialog(); break;
+                    case MenuView.SHOW_DIAGNOSTICS: showDiagnosticsDialog(); break;
+                    case MenuView.SHOW_UPDATES: checkForUpdates(true); break;
+                    case MenuView.APP_ICON: onDiagnosticIconTap(); break;
+                }
+            }
+            public String version() { return currentVersion(); }
+        });
     }
 
     private FrameLayout buildGaugeLayout() {
@@ -344,9 +297,9 @@ public final class MainActivity extends Activity {
         Button back = actionButton("Back");
         back.setOnClickListener(v -> showGaugePage(false));
         toolbar.addView(back, new LinearLayout.LayoutParams(132, 52));
-        TextView title = label("MG4 EXHAUST", 21, TEXT);
-        title.setPadding(28, 0, 0, 0);
-        toolbar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        mGaugeTitle = label("", 21, TEXT);
+        mGaugeTitle.setPadding(28, 0, 0, 0);
+        toolbar.addView(mGaugeTitle, new LinearLayout.LayoutParams(0, -2, 1));
         mCluster = new GaugeClusterView(this);
         baseDashboard = getSharedPreferences("dashboard", MODE_PRIVATE).getInt("style", 0);
         int override = EngineConfig.snapshot().dashboardStyle;
@@ -372,16 +325,19 @@ public final class MainActivity extends Activity {
         calibrationSize.rightMargin = 12;
         controls.addView(calibration, calibrationSize);
         controls.addView(units, unitSize);
-        String[] styles = DASHES;
+        // Hold a finger on the Classic dials to pick dark or white faces.
+        String[] styles = {"Classic", "Digital", "Futuristic"};
         Button[] choices = dashChoices = new Button[styles.length];
         for (int i = 0; i < styles.length; i++) {
             final int choice = i;
-            choices[i] = optionButton(styles[i], mCluster.getStyle() == i);
-            choices[i].setOnClickListener(v -> selectDashboardStyle(choice, choices));
+            choices[i] = optionButton(styles[i], false);
+            choices[i].setOnClickListener(v -> selectDashboardStyle(
+                    choice == GaugeClusterView.CLASSIC ? classicFace() : choice));
             LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(180, 52);
             size.leftMargin = i == 0 ? 0 : 12;
             controls.addView(choices[i], size);
         }
+        displayStyle(mCluster.getStyle(), choices);
         toolbar.addView(controls, new LinearLayout.LayoutParams(-2, 52));
         mGaugeControls = toolbar;
         toolbar.setBackgroundColor(0xea080c10);
@@ -429,7 +385,31 @@ public final class MainActivity extends Activity {
         showDialog(dialog, panel, 610);
     }
 
-    private void selectDashboardStyle(int style, Button[] choices) {
+    private static boolean classic(int style) {
+        return style == GaugeClusterView.CLASSIC || style == GaugeClusterView.CLASSIC_WHITE;
+    }
+
+    /** The Classic faces used last, so the toolbar button returns to them. */
+    private int classicFace() {
+        if (classic(mCluster.getStyle())) return mCluster.getStyle();
+        return getSharedPreferences("dashboard", MODE_PRIVATE).getInt("classic_face", GaugeClusterView.CLASSIC);
+    }
+
+    private void showDialColours() {
+        if (!mShowingGaugePage || !classic(mCluster.getStyle())) return;
+        Dialog dialog = settingsDialog();
+        dialog.setOnDismissListener(d -> hideGaugeControlsNow());
+        fullScreen(dialog, new DialColourView(this, mCluster.getStyle(), new DialColourView.Host() {
+            public void picked(int style) {
+                dialog.dismiss();
+                selectDashboardStyle(style);
+            }
+            public void close() { dialog.dismiss(); }
+        }));
+    }
+
+    private void selectDashboardStyle(int style) {
+        if (classic(style)) getSharedPreferences("dashboard", MODE_PRIVATE).edit().putInt("classic_face", style).apply();
         if (style != mCluster.getStyle()) {
             hideGaugeControlsNow();
             mCluster.startSequence();
@@ -444,14 +424,16 @@ public final class MainActivity extends Activity {
             baseDashboard = style;
             getSharedPreferences("dashboard", MODE_PRIVATE).edit().putInt("style", style).apply();
         }
-        displayStyle(style, choices);
+        displayStyle(style, dashChoices);
     }
 
     private void displayStyle(int style, Button[] choices) {
         mCluster.setStyle(style);
+        mGaugeTitle.setText(classic(style) ? "Hold the dials for dark or white" : "MG4 EXHAUST");
         for (int i = 0; i < choices.length; i++) {
-            choices[i].setBackground(round(style == i ? ACCENT : PANEL_2, 8, PANEL_2));
-            choices[i].setTextColor(style == i ? BG : TEXT);
+            boolean on = classic(style) ? i == 0 : style == i;
+            choices[i].setBackground(keyFace(on));
+            choices[i].setTextColor(on ? BG : TEXT);
         }
     }
 
@@ -473,84 +455,9 @@ public final class MainActivity extends Activity {
                 Toast.LENGTH_SHORT).show();
     }
 
-    private void showStartupDialog() {
-        EngineConfig.load(this);
-        final Dialog dialog = settingsDialog();
-        LinearLayout panel = dialogPanel("STARTUP & VOLUME", "");
-        LinearLayout startupColumns = new LinearLayout(this);
-        LinearLayout levels = configColumn("Levels");
-        LinearLayout automation = configColumn("Playback & automation");
-        startupColumns.addView(levels, columnParams());
-        startupColumns.addView(automation, columnParams());
-        panel.addView(startupColumns, matchWrap());
-
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setGravity(Gravity.CENTER);
-        automation.addView(actions, matchWrap());
-
-        Button start = actionButton("Start");
-        start.setOnClickListener(v -> {
-            mRunning = true;
-            mManualMode = false;
-            startServiceAction(ZorstService.ACTION_START, false);
-            updateStatus();
-        });
-        actions.addView(start, equalButtonParams());
-
-        Button stop = actionButton("Stop");
-        stop.setOnClickListener(v -> {
-            mRunning = false;
-            mManualMode = false;
-            Intent intent = new Intent(this, ZorstService.class);
-            intent.setAction(ZorstService.ACTION_STOP);
-            startService(intent);
-            updateStatus();
-        });
-        actions.addView(stop, equalButtonParams());
-
-        EngineConfig.Snapshot config = EngineConfig.snapshot();
-        SeekBar carVolume = addSlider(levels, "Car mode volume", Math.round(config.carVolume * 100f), 0, 500);
-        boolean sc = config.inductionMode == EngineConfig.SUPERCHARGER;
-        SeekBar turboVolume = addSlider(levels, sc ? "Whine volume" : "Turbo volume",
-                sc ? config.whineVolume : config.turboVolume * 2, 0, sc ? 100 : EngineConfig.MAX_TURBO_GAIN * 2);
-        turboVolume.setEnabled(EngineConfig.supportsTurbo(config.engineLayout));
-        CheckBox autoOn = check("Auto start on", config.autoStartOn);
-        CheckBox autoDrive = check("Auto start drive", config.autoStartDrive);
-        automation.addView(autoOn, matchWrap());
-        automation.addView(autoDrive, matchWrap());
-        android.content.SharedPreferences dashboard = getSharedPreferences("dashboard", MODE_PRIVATE);
-        CheckBox instruments = check("Open dials when app opens", dashboard.getBoolean("openOnLaunch", false));
-        instruments.setOnCheckedChangeListener((v, checked) ->
-                dashboard.edit().putBoolean("openOnLaunch", checked).apply());
-        automation.addView(instruments, matchWrap());
-        CheckBox sounds = check("Startup & shutdown sounds", config.startSounds);
-        sounds.setOnCheckedChangeListener((v, checked) -> {
-            EngineConfig.setStartSounds(checked);
-            EngineConfig.save(this);
-        });
-        automation.addView(sounds, matchWrap());
-        CheckBox remote = check("Allow external app control", ControlReceiver.enabled(this));
-        remote.setOnCheckedChangeListener((v, checked) -> ControlReceiver.setEnabled(this, checked));
-        automation.addView(remote, matchWrap());
-
-        CompoundButton.OnCheckedChangeListener listener = (buttonView, isChecked) -> {
-            EngineConfig.setAutoStart(autoOn.isChecked(), autoDrive.isChecked());
-            EngineConfig.save(this);
-            startServiceAction(ZorstService.ACTION_MONITOR, false);
-        };
-        autoOn.setOnCheckedChangeListener(listener);
-        autoDrive.setOnCheckedChangeListener(listener);
-
-        Button close = actionButton("Close");
-        close.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(close, centeredButtonParams());
-        showDialog(dialog, panel, 1100);
-    }
-
     private void showTestDialog() {
         final Dialog dialog = settingsDialog();
-        LinearLayout panel = dialogPanel("TEST", "");
+        LinearLayout panel = dialogPanel("TEST DRIVE", "");
         LinearLayout testColumns = new LinearLayout(this);
         LinearLayout inputs = configColumn("Manual inputs");
         LinearLayout controls = configColumn("Playback");
@@ -564,16 +471,16 @@ public final class MainActivity extends Activity {
 
         EngineConfig.Snapshot config = EngineConfig.snapshot();
         boolean turboOk = EngineConfig.supportsTurbo(config.engineLayout);
-        Button induction = actionButton("Forced Induction");
+        Button induction = actionButton("Turbo");
         induction.setEnabled(turboOk);
-        induction.setOnClickListener(v -> { cancelDriveTest(true); showInductionDialog(); });
+        induction.setOnClickListener(v -> { dialog.dismiss(); mMainPage.open(MenuView.INDUCTION); });
         controls.addView(induction, matchWrap());
         LinearLayout gears = new LinearLayout(this);
         gears.setOrientation(LinearLayout.HORIZONTAL);
         gears.setGravity(Gravity.CENTER);
         controls.addView(gears, matchWrap());
         Button gearbox = actionButton("Gearbox");
-        gearbox.setOnClickListener(v -> { cancelDriveTest(true); showGearboxDialog(); });
+        gearbox.setOnClickListener(v -> { dialog.dismiss(); mMainPage.open(MenuView.TRANSMISSION); });
         gears.addView(gearbox, equalButtonParams());
 
         LinearLayout buttons = new LinearLayout(this);
@@ -730,149 +637,17 @@ public final class MainActivity extends Activity {
         updateStatus();
     }
 
-    private void showEngineConfigDialog() {
-        EngineConfig.load(this);
-        final Dialog dialog = settingsDialog();
-        LinearLayout panel = dialogPanel("ENGINE CONFIGURATION", "");
-
-        LinearLayout columns = new LinearLayout(this);
-        columns.setOrientation(LinearLayout.HORIZONTAL);
-        columns.setPadding(0, 4, 0, 4);
-
-        EngineConfig.Snapshot snapshot = EngineConfig.snapshot();
-        if (EngineConfig.supportsTurbo(snapshot.engineLayout)) {
-            LinearLayout heading = (LinearLayout) panel.getChildAt(0);
-            LinearLayout induction = new LinearLayout(this);
-            induction.setGravity(Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, 56);
-            params.rightMargin = 32;
-            heading.addView(induction, 1, params);
-            drawEngineInduction(induction, snapshot.engineLayout);
-        }
-        if (EngineConfig.supportsOverrun(snapshot.engineLayout)) {
-            LinearLayout heading = (LinearLayout) panel.getChildAt(0);
-            Button overrun = optionButton(overrunLabel(snapshot), false);
-            overrun.setOnClickListener(v -> showOverrunChoices(overrun));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(338, 52);
-            params.rightMargin = 24;
-            heading.addView(overrun, 1, params);
-        }
-        Button transmission = optionButton(engineTransmissionLabel(snapshot.engineTransmission), false);
-        transmission.setTextSize(18);
-        transmission.setOnClickListener(v -> showEngineTransmission(snapshot.engineLayout, transmission));
-        LinearLayout.LayoutParams transmissionSize = new LinearLayout.LayoutParams(342, 52);
-        transmissionSize.rightMargin = 20;
-        ((LinearLayout)panel.getChildAt(0)).addView(transmission, 1, transmissionSize);
-        LinearLayout left = configColumn("Engine");
-        int[] engineOptions = {
-                EngineConfig.ENGINE_3_CYL,
-                EngineConfig.ENGINE_STRAIGHT_4,
-                EngineConfig.ENGINE_TURBO_4,
-                EngineConfig.ENGINE_FLAT_4,
-                EngineConfig.ENGINE_STRAIGHT_6,
-                EngineConfig.ENGINE_DIESEL_I6,
-                EngineConfig.ENGINE_FLAT_6,
-                EngineConfig.ENGINE_V6,
-                EngineConfig.ENGINE_V8_FLAT,
-                EngineConfig.ENGINE_V8,
-                EngineConfig.ENGINE_V8_TWIN_TURBO,
-                EngineConfig.ENGINE_V10,
-                EngineConfig.ENGINE_F1_V10,
-                EngineConfig.ENGINE_V12,
-                EngineConfig.ENGINE_VOLVO_5,
-                EngineConfig.ENGINE_ROTARY,
-                EngineConfig.ENGINE_FUTURISTIC,
-                EngineConfig.ENGINE_FUTURISTIC_B
-        };
-        // 3 columns × 6 rows fits the dialog with no scrolling.
-        LinearLayout engineRow = null;
-        for (int i = 0; i < engineOptions.length; i++) {
-            if (i % 3 == 0) { engineRow = new LinearLayout(this); left.addView(engineRow, matchWrap()); }
-            final int engine = engineOptions[i];
-            Button b = optionButton(EngineConfig.engineName(engine), snapshot.engineLayout == engine);
-            b.setTextSize(19f);
-            b.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD));
-            b.setPadding(8, 10, 8, 10);
-            b.setOnClickListener(v -> {
-                EngineConfig.setEngineLayout(engine);
-                EngineConfig.save(this);
-                if (!mManualMode) {
-                    SignalState.setMasterVolume(EngineConfig.snapshot().carVolume);
-                }
-                updateStatus();
-                dialog.dismiss();
-                showEngineConfigDialog();
-            });
-            LinearLayout.LayoutParams engineCell = new LinearLayout.LayoutParams(0, 72, 1);
-            engineCell.setMargins(4, 4, 4, 4);
-            engineRow.addView(b, engineCell);
-        }
-        columns.addView(left, new LinearLayout.LayoutParams(0, -2, 1.85f));
-        LinearLayout character = configColumn("Character");
-        boolean combustionCharacter = EngineConfig.supportsCombustionCharacter(snapshot.engineLayout);
-        if (combustionCharacter) {
-            for (int mode = 0; mode < 2; mode++) {
-                final boolean cam = mode == 1;
-                Button choice = optionButton(cam ? "Lumpy cam" : "Smooth", cam == snapshot.lumpyCam);
-                choice.setOnClickListener(v -> {
-                    EngineConfig.setEngineType(!cam, cam, EngineConfig.snapshot().lumpyIdle);
-                    EngineConfig.save(this);
-                    dialog.dismiss();
-                    showEngineConfigDialog();
-                });
-                character.addView(choice, matchButtonParams());
-            }
-            CheckBox idle = check("Lumpy idle", snapshot.lumpyIdle);
-            idle.setOnCheckedChangeListener((button, enabled) -> {
-                EngineConfig.Snapshot current = EngineConfig.snapshot();
-                EngineConfig.setEngineType(current.smooth, current.lumpyCam, enabled);
-                EngineConfig.save(this);
-            });
-            character.addView(idle, matchWrap());
-        } else {
-            String voiceLabel = snapshot.engineLayout == EngineConfig.ENGINE_FUTURISTIC_B
-                    ? "Orbit EV (futuristic)" : "Electric swell voice";
-            character.addView(label(voiceLabel, 16, TEXT), matchWrap());
-            character.addView(label("Cam / idle character N/A", 14, MUTED), matchWrap());
-        }
-        if (!EngineConfig.supportsTurbo(snapshot.engineLayout)) {
-            character.addView(label("No turbo", 16, TEXT), matchWrap());
-            character.addView(label("Forced induction is unavailable for this engine", 14, MUTED), matchWrap());
-        }
-        // Same 0..500 scale as Startup; stored per selected engine.
-        String engineVolumeLabel = EngineConfig.engineName(snapshot.engineLayout) + ": Car Volume";
-        character.addView(label("This slider sets and saves volume for this specific engine", 13, MUTED), matchWrap());
-        addSlider(character, engineVolumeLabel, Math.round(snapshot.carVolume * 100f), 0, 500);
-        character.addView(label("Maximum RPM", 16, TEXT), matchWrap());
-        LinearLayout rpm = new LinearLayout(this);
-        final int[] limit = {snapshot.maxRpm};
-        final int rpmCeiling = snapshot.engineLayout == EngineConfig.ENGINE_F1_V10 ? 19000 : 12000;
-        TextView rpmValue = label(String.valueOf(limit[0]), 20, TEXT);
-        rpmValue.setGravity(Gravity.CENTER);
-        Button minus = actionButton("-");
-        Button plus = actionButton("+");
-        minus.setOnClickListener(v -> { limit[0] = Math.max(3000, limit[0] - 500); rpmValue.setText(String.valueOf(limit[0])); EngineConfig.setMaxRpm(limit[0]); EngineConfig.save(this); });
-        plus.setOnClickListener(v -> { limit[0] = Math.min(rpmCeiling, limit[0] + 500); rpmValue.setText(String.valueOf(limit[0])); EngineConfig.setMaxRpm(limit[0]); EngineConfig.save(this); });
-        rpm.addView(minus, equalButtonParams());
-        rpm.addView(rpmValue, new LinearLayout.LayoutParams(0, 64, 1));
-        rpm.addView(plus, equalButtonParams());
-        character.addView(rpm, matchWrap());
-        columns.addView(character, columnParams());
-
-        panel.addView(columns, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        Button close = actionButton("Close");
-        close.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(close, centeredButtonParams());
-        showDialog(dialog, panel, 1660);
-    }
-
     private static final String[] PROFILES = {"ECO/Snow", "Normal/Custom", "Sports"};
     static final int[] PROFILE_COLORS = {0xff48d7b3, 0xff67baff, 0xffff8267};
     static final String[] OVERRUN = {"Off", "Subtle", "Sport", "Aggressive"};
-    static final String[] DASHES = {"Classic", "Digital", "Futuristic"};
+    static final String[] DASHES = {"Classic Dark", "Classic White", "Digital", "Futuristic"};
+    // Saved numbers are older than the white faces, so they differ from the menu order.
+    static final int[] DASH_IDS = {GaugeClusterView.CLASSIC, GaugeClusterView.CLASSIC_WHITE,
+            GaugeClusterView.DIGITAL, GaugeClusterView.FUTURISTIC};
+    static int dashIndex(int style) {
+        for (int i = 0; i < DASH_IDS.length; i++) if (DASH_IDS[i] == style) return i;
+        return 0;
+    }
     static final String[] INDUCTION = {"None", "Turbo / Standard BOV", "Turbo / Flutter",
             "Turbo / Surge", "Turbo / Snap", "Supercharger / Hellcat",
             "Supercharger / Classic Roots", "Supercharger / Street Blower"};
@@ -889,73 +664,7 @@ public final class MainActivity extends Activity {
     }
     static final String[] SHIFT_STYLES = {"Early", "Normal", "Sport", "Hold to limiter"};
 
-    private String engineTransmissionLabel(int type) {
-        String value = type < 0 ? "Global (" + TRANSMISSIONS[transmissionIndex(
-                new EngineConfig.GearboxDefaults().transmission)] + ")" : TRANSMISSIONS[transmissionIndex(type)];
-        return "Transmission: " + value;
-    }
-
-    private void showEngineTransmission(int engine, Button source) {
-        Dialog dialog = settingsDialog();
-        EngineConfig.Snapshot active = EngineConfig.snapshot();
-        String subtitle = EngineConfig.engineName(engine);
-        if (active.profileTransmission >= 0) subtitle += "   /   " + PROFILES[active.profileIndex] + " profile takes priority";
-        LinearLayout panel = dialogPanel("TRANSMISSION", subtitle);
-        int global = new EngineConfig.GearboxDefaults().transmission;
-        for (int i=0; i<TRANSMISSIONS.length; i++) {
-            int type = TRANSMISSION_IDS[i];
-            String name = i == 0 ? "Use global (" + TRANSMISSIONS[transmissionIndex(global)] + ")" : TRANSMISSIONS[i];
-            Button choice = optionButton(name, active.engineTransmission == type);
-            choice.setOnClickListener(v -> {
-                EngineConfig.setEngineTransmission(engine, type);
-                EngineConfig.save(this);
-                source.setText(engineTransmissionLabel(type));
-                dialog.dismiss();
-            });
-            panel.addView(choice, matchButtonParams());
-        }
-        showDialog(dialog, panel, 640);
-    }
-
     static final String[] GEAR_NAMES = {"Continuous", "4 speed", "5 speed", "6 speed"};
-
-    private void showOverrunDialog() {
-        showOverrunChoices(null);
-    }
-
-    private void showOverrunChoices(Button engineButton) {
-        EngineConfig.Snapshot config = EngineConfig.snapshot();
-        boolean global = engineButton == null;
-        String subtitle = global ? "Global default" : EngineConfig.engineName(config.engineLayout);
-        if (config.profileIndex >= 0) {
-            subtitle += "   /   " + PROFILES[config.profileIndex] + " profile takes priority";
-        } else if (global && config.engineOverrun >= 0) {
-            subtitle += "   /   " + EngineConfig.engineName(config.engineLayout) + " override: " + OVERRUN[config.engineOverrun];
-        }
-        Dialog dialog = settingsDialog();
-        LinearLayout panel = dialogPanel("OVERRUN", subtitle);
-        int selected = global ? config.defaultOverrun : config.engineOverrun;
-        for (int i = global ? 0 : -1; i < OVERRUN.length; i++) {
-            int choice = i;
-            String name = i < 0 ? "Use global (" + OVERRUN[config.defaultOverrun] + ")" : OVERRUN[i];
-            Button button = optionButton(name, selected == i);
-            button.setOnClickListener(v -> {
-                if (global) EngineConfig.setGlobalOverrun(choice);
-                else {
-                    EngineConfig.setEngineOverrun(config.engineLayout, choice);
-                    engineButton.setText(overrunLabel(EngineConfig.snapshot()));
-                }
-                EngineConfig.save(this);
-                dialog.dismiss();
-            });
-            panel.addView(button, matchButtonParams());
-        }
-        showDialog(dialog, panel, 640);
-    }
-
-    private String overrunLabel(EngineConfig.Snapshot s) {
-        return "Overrun: " + (s.engineOverrun < 0 ? "Global (" + OVERRUN[s.defaultOverrun] + ")" : OVERRUN[s.engineOverrun]);
-    }
 
     private void applyProfile() {
         EngineConfig.save(this);
@@ -995,6 +704,10 @@ public final class MainActivity extends Activity {
         });
         dialog.setOnKeyListener((d, key, event) -> key == android.view.KeyEvent.KEYCODE_BACK
                 && event.getAction() == android.view.KeyEvent.ACTION_UP && view.back());
+        fullScreen(dialog, view);
+    }
+
+    private void fullScreen(Dialog dialog, View view) {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setContentView(view, new ViewGroup.LayoutParams(-1, -1));
         Window window = dialog.getWindow();
@@ -1094,7 +807,7 @@ public final class MainActivity extends Activity {
                 p.inductionMode == EngineConfig.TURBO ? 1 + p.blowoffStyle : 5 + p.blowerStyle;
         String[] labels = {"Engine","Induction","Gearbox","Overrun","Dashboard","Transmission","Shift style"};
         String[][] options = {engines, INDUCTION, GEAR_NAMES, OVERRUN, DASHES, TRANSMISSIONS, SHIFT_STYLES};
-        int[] selected = {p.engine, induction, p.gears == 0 ? 0 : p.gears-3, p.overrunStyle, p.dashboard, transmissionIndex(p.transmission), p.shift};
+        int[] selected = {p.engine, induction, p.gears == 0 ? 0 : p.gears-3, p.overrunStyle, dashIndex(p.dashboard), transmissionIndex(p.transmission), p.shift};
         for (int i=0; i<labels.length; i++) {
             int field = i;
             LinearLayout row = new LinearLayout(this);
@@ -1135,7 +848,7 @@ public final class MainActivity extends Activity {
                                     break;
                                 case 2: p.gears=GEAR_COUNTS[choice]; break;
                                 case 3: p.overrunStyle=choice; break;
-                                case 4: p.dashboard=choice; break;
+                                case 4: p.dashboard=DASH_IDS[choice]; break;
                                 case 5: p.transmission=TRANSMISSION_IDS[choice]; break;
                                 case 6: p.shift=choice; break;
                             }
@@ -1179,309 +892,6 @@ public final class MainActivity extends Activity {
             public void onStopTrackingTouch(SeekBar bar) { EngineConfig.save(MainActivity.this); }
         });
         col.addView(volume,new LinearLayout.LayoutParams(-1,52));
-    }
-
-    private void showGearboxDialog() {
-        EngineConfig.GearboxDefaults snapshot = new EngineConfig.GearboxDefaults();
-        EngineConfig.Snapshot active = EngineConfig.snapshot();
-        Dialog dialog = settingsDialog();
-        boolean boxed = EngineConfig.hasGearbox(snapshot.gearMode);
-        String subtitle = "Global default";
-        if (active.profileIndex >= 0) subtitle += "   /   " + PROFILES[active.profileIndex] + " profile active";
-        if (active.profileTransmission >= 0 || active.engineTransmission >= 0) {
-            String scope = active.profileTransmission >= 0 ? "Profile" : EngineConfig.engineName(active.engineLayout);
-            subtitle += "   /   " + scope + " override: " + TRANSMISSIONS[transmissionIndex(active.transmission)];
-        }
-        LinearLayout panel = dialogPanel("GEARBOX", subtitle);
-        LinearLayout row = new LinearLayout(this);
-        LinearLayout types = configColumn("Transmission");
-        LinearLayout counts = configColumn("Gears");
-        LinearLayout styles = configColumn("Shift style");
-        row.addView(types, columnParams());
-        row.addView(counts, columnParams());
-        row.addView(styles, columnParams());
-        panel.addView(row, matchWrap());
-
-        LinearLayout tuning = configColumn(TRANSMISSIONS[transmissionIndex(snapshot.transmission)] + " tuning");
-        row.addView(tuning, columnParams());
-        for (int i=1; i<TRANSMISSIONS.length; i++) {
-            int type = TRANSMISSION_IDS[i];
-            Button button = optionButton(TRANSMISSIONS[i], boxed && type == snapshot.transmission);
-            button.setEnabled(boxed);
-            if (!boxed) button.setAlpha(.45f);
-            button.setOnClickListener(v -> {
-                EngineConfig.setGlobalTransmission(type);
-                EngineConfig.save(this);
-                dialog.dismiss();
-                showGearboxDialog();
-            });
-            types.addView(button, matchButtonParams());
-        }
-        if (boxed) {
-            inductionSlider(tuning,"Gear whine",snapshot.gearWhine,false,
-                    value -> EngineConfig.tuneTransmission(snapshot.transmission,0,value));
-            inductionSlider(tuning,"Shift aggression",snapshot.shiftAggression,false,
-                    value -> EngineConfig.tuneTransmission(snapshot.transmission,1,value));
-            inductionSlider(tuning,"Rev matching",snapshot.revMatching,false,
-                    value -> EngineConfig.tuneTransmission(snapshot.transmission,2,value));
-        } else {
-            tuning.addView(label("Continuous / no shifts",18,MUTED),matchWrap());
-        }
-        for (int i = 0; i < GEAR_COUNTS.length; i++) {
-            int count = GEAR_COUNTS[i];
-            Button choice = optionButton(GEAR_NAMES[i], count == snapshot.gearMode);
-            choice.setOnClickListener(v -> {
-                EngineConfig.setGears(count);
-                EngineConfig.save(this);
-                dialog.dismiss();
-                showGearboxDialog();
-            });
-            counts.addView(choice, matchButtonParams());
-        }
-        CheckBox launch = check("Launch control (audio)", EngineConfig.launchAudio);
-        launch.setOnCheckedChangeListener((button, enabled) -> {
-            EngineConfig.launchAudio = enabled;
-            EngineConfig.save(this);
-        });
-        counts.addView(launch, matchWrap());
-        String[] names = SHIFT_STYLES;
-        for (int i = 0; i < names.length; i++) {
-            int mode = i;
-            Button choice = optionButton(names[i], boxed && !snapshot.followDriveMode && snapshot.shiftStyle == mode);
-            choice.setEnabled(boxed);
-            if (!boxed) choice.setAlpha(.45f);
-            choice.setOnClickListener(v -> {
-                EngineConfig.setShiftStyle(mode);
-                EngineConfig.setFollowDriveMode(false);
-                EngineConfig.save(this);
-                dialog.dismiss();
-                showGearboxDialog();
-            });
-            styles.addView(choice, matchButtonParams());
-        }
-        CheckBox follow = check("Follow car drive mode", snapshot.followDriveMode && boxed);
-        follow.setEnabled(boxed);
-        follow.setOnCheckedChangeListener((button, enabled) -> {
-            EngineConfig.setFollowDriveMode(enabled);
-            EngineConfig.save(this);
-            dialog.dismiss();
-            showGearboxDialog();
-        });
-        styles.addView(follow, matchWrap());
-        showDialog(dialog, panel, 1480);
-    }
-
-    private void drawEngineInduction(LinearLayout row, int engine) {
-        row.removeAllViews();
-        EngineConfig.InductionSettings settings = EngineConfig.inductionSettings(engine);
-        int selected = settings.inductionMode;
-        String[] names = {"Global", "NA", "Turbo", "Supercharger"};
-        for (int mode = EngineConfig.INHERIT; mode <= EngineConfig.SUPERCHARGER; mode++) {
-            final int value = mode;
-            if (EngineConfig.alwaysTurbo(engine) && mode != EngineConfig.TURBO) continue;
-            Button button = optionButton(names[mode+1], mode == selected);
-            button.setSelected(mode == selected);
-            button.setPadding(16, 0, 16, 0);
-            if (mode == EngineConfig.NONE) {
-                button.setContentDescription("Naturally aspirated");
-                button.setTooltipText("Naturally aspirated");
-            }
-            button.setOnClickListener(v -> {
-                if (value == selected) return;
-                settings.inductionMode = value;
-                EngineConfig.setInductionSettings(settings);
-                EngineConfig.save(this);
-                drawEngineInduction(row, engine);
-                updateStatus();
-            });
-            LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(
-                    mode == EngineConfig.SUPERCHARGER ? 173 : 108, 52);
-            cell.rightMargin = 8;
-            row.addView(button, cell);
-        }
-        android.widget.ImageButton tune = new android.widget.ImageButton(this);
-        tune.setImageResource(android.R.drawable.ic_menu_manage);
-        tune.setImageTintList(android.content.res.ColorStateList.valueOf(TEXT));
-        tune.setBackground(round(PANEL_2, 6, PANEL_2));
-        tune.setContentDescription("Forced induction settings");
-        tune.setTooltipText("Forced induction settings");
-        tune.setOnClickListener(v -> showInductionDialog(engine, () -> drawEngineInduction(row, engine)));
-        row.addView(tune, new LinearLayout.LayoutParams(58, 52));
-    }
-
-    private void showInductionDialog() {
-        showInductionDialog(EngineConfig.GLOBAL, null);
-    }
-
-    private void showInductionDialog(int slot, Runnable onClose) {
-        EngineConfig.load(this);
-        Dialog dialog = settingsDialog();
-        if (onClose != null) dialog.setOnDismissListener(d -> onClose.run());
-        LinearLayout panel = dialogPanel("FORCED INDUCTION", "");
-        LinearLayout heading = (LinearLayout) panel.getChildAt(0);
-        EngineConfig.Snapshot current = EngineConfig.snapshot();
-        boolean global = slot == EngineConfig.GLOBAL;
-        String scope = global ? "Global default" : EngineConfig.engineName(slot);
-        if (current.profileIndex >= 0) scope += "   /   " + PROFILES[current.profileIndex] + " profile active";
-        else if (global && EngineConfig.inductionSettings(current.engineLayout).inductionMode != EngineConfig.INHERIT)
-            scope += "   /   " + EngineConfig.engineName(current.engineLayout) + " override active";
-        TextView engine = label(scope, 20, MUTED);
-        engine.setPadding(0, 0, 32, 0);
-        heading.addView(engine, 1);
-        LinearLayout body = new LinearLayout(this);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(8, 18, 8, 0);
-        panel.addView(body, matchWrap());
-        drawInduction(body, slot);
-        showDialog(dialog, panel, 1360);
-    }
-
-    private void inductionChoice(int slot, LinearLayout body, LinearLayout group, String name, boolean selected,
-                                 Runnable select, int height) {
-        Button button = optionButton(name, selected);
-        button.setTextSize(21);
-        button.setOnClickListener(v -> {
-            if (selected) return;
-            select.run();
-            EngineConfig.save(this);
-            drawInduction(body, slot);
-            updateStatus();
-        });
-        boolean horizontal = group.getOrientation() == LinearLayout.HORIZONTAL;
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(horizontal ? 0 : -1, height,
-                horizontal ? 1 : 0);
-        lp.setMargins(6, 5, 6, 5);
-        group.addView(button, lp);
-    }
-
-    private void drawInduction(LinearLayout body, int slot) {
-        body.removeAllViews();
-        EngineConfig.InductionSettings s = EngineConfig.inductionSettings(slot);
-        LinearLayout modes = new LinearLayout(this);
-        body.addView(modes, matchWrap());
-        String[] names = {"Global", "NA", "Turbo", "Supercharger"};
-        int first = slot == EngineConfig.GLOBAL ? EngineConfig.NONE : EngineConfig.INHERIT;
-        for (int i=first; i<=EngineConfig.SUPERCHARGER; i++) {
-            final int mode = i;
-            if (EngineConfig.alwaysTurbo(slot)) break;
-            inductionChoice(slot, body, modes, names[i+1], s.inductionMode == mode, () -> {
-                s.inductionMode = mode;
-                EngineConfig.setInductionSettings(s);
-            }, 74);
-        }
-        if (s.inductionMode == EngineConfig.INHERIT) {
-            int mode = EngineConfig.inductionSettings(EngineConfig.GLOBAL).inductionMode;
-            TextView inherited = label("Global default: " + names[mode+1], 22, MUTED);
-            inherited.setGravity(Gravity.CENTER);
-            body.addView(inherited, new LinearLayout.LayoutParams(-1, 124));
-            return;
-        }
-        boolean sc = s.inductionMode == EngineConfig.SUPERCHARGER;
-        LinearLayout columns = new LinearLayout(this);
-        columns.setPadding(0, 24, 0, 8);
-        columns.setMinimumHeight(390);
-        body.addView(columns, matchWrap());
-        if (s.inductionMode == EngineConfig.NONE) {
-            TextView none = label("Naturally aspirated", 24, MUTED);
-            none.setGravity(Gravity.CENTER);
-            columns.addView(none, new LinearLayout.LayoutParams(-1,-1));
-            return;
-        }
-        LinearLayout styles = configColumn(sc ? "Supercharger style" : "Blowoff type");
-        LinearLayout tuning = configColumn("Tuning");
-        columns.addView(styles, new LinearLayout.LayoutParams(0,-2,42));
-        View line = new View(this);
-        line.setBackgroundColor(Color.rgb(58, 66, 76));
-        LinearLayout.LayoutParams divider = new LinearLayout.LayoutParams(1,-1);
-        divider.setMargins(28, 14, 28, 14);
-        columns.addView(line, divider);
-        columns.addView(tuning, new LinearLayout.LayoutParams(0,-2,56));
-        String[] options = sc ? new String[]{"Hellcat", "Classic Roots", "Street Blower"}
-                : new String[]{"Standard BOV", "Flutter", "Surge", "Snap"};
-        for (int i=0; i<options.length; i++) {
-            final int style = i;
-            inductionChoice(slot, body, styles, options[i], (sc ? s.blowerStyle : s.blowoffStyle) == i,
-                    () -> {
-                        if (sc) s.setBlower(style);
-                        else s.blowoffStyle = style;
-                        EngineConfig.setInductionSettings(s);
-                    }, sc ? 82 : 59);
-        }
-        inductionSlider(tuning, sc ? "Whine volume" : "Turbo volume", sc ? s.whineVolume : s.turboVolume * 2,
-                false, sc ? 100 : EngineConfig.MAX_TURBO_GAIN * 2, volume -> {
-                    if (sc) s.whineVolume = volume;
-                    else s.turboVolume = (volume + 1) / 2;
-                    EngineConfig.setInductionSettings(s);
-                });
-        if (!sc) {
-            inductionSlider(tuning, "BOV volume", s.bovVolume, false, EngineConfig.MAX_BOV_VOLUME, volume -> {
-                s.bovVolume = volume;
-                EngineConfig.setInductionSettings(s);
-            });
-        }
-        if (sc) {
-            LinearLayout row = new LinearLayout(this);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.addView(label("Pulley ratio", 21, TEXT), new LinearLayout.LayoutParams(0,-2,1));
-            TextView value = label(ratioLabel(s.pulleyRatio), 22, TEXT);
-            value.setGravity(Gravity.CENTER);
-            for (int step : new int[]{-1,1}) {
-                Button adjust = actionButton(step < 0 ? "-" : "+");
-                adjust.setContentDescription(step < 0 ? "Decrease pulley ratio" : "Increase pulley ratio");
-                adjust.setOnClickListener(v -> {
-                    s.pulleyRatio = Math.max(100, Math.min(350, s.pulleyRatio + step * 5));
-                    EngineConfig.setInductionSettings(s);
-                    value.setText(ratioLabel(s.pulleyRatio));
-                    EngineConfig.save(this);
-                });
-                row.addView(adjust, new LinearLayout.LayoutParams(106,64));
-                if (step < 0) row.addView(value, new LinearLayout.LayoutParams(164,64));
-            }
-            tuning.addView(row, new LinearLayout.LayoutParams(-1,80));
-        }
-        inductionSlider(tuning, "Peak boost", s.peakTenths(), true, peak -> {
-            s.setPeak(peak);
-            EngineConfig.setInductionSettings(s);
-        });
-    }
-
-    private String ratioLabel(int value) {
-        return String.format(Locale.US, "%.2f : 1", value / 100.0);
-    }
-
-    private void inductionSlider(LinearLayout column, String name, int initial, boolean bar, IntValueListener apply) {
-        inductionSlider(column, name, initial, bar, bar ? 10 : 100, apply);
-    }
-
-    private void inductionSlider(LinearLayout column, String name, int initial, boolean bar, int max, IntValueListener apply) {
-        LinearLayout row = new LinearLayout(this);
-        row.setPadding(0, 10, 0, 0);
-        row.addView(label(name, 21, TEXT), new LinearLayout.LayoutParams(0,-2,1));
-        TextView number = label("", 22, ACCENT);
-        row.addView(number);
-        column.addView(row, matchWrap());
-        SeekBar seek = new SeekBar(this);
-        seek.setContentDescription(name);
-        seek.setThumbTintList(android.content.res.ColorStateList.valueOf(ACCENT));
-        seek.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.rgb(86,218,244)));
-        int min = bar ? 1 : 0;
-        seek.setMax(max - min);
-        seek.setProgress(initial-min);
-        SeekBar.OnSeekBarChangeListener listener = new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar slider, int progress, boolean user) {
-                int value = min+progress;
-                number.setText(bar ? String.format(Locale.US,"%.1f bar",value/10.0) : value+"%");
-                if (user) {
-                    apply.onValue(value);
-                    EngineConfig.save(MainActivity.this);
-                }
-            }
-            public void onStartTrackingTouch(SeekBar seek) {}
-            public void onStopTrackingTouch(SeekBar seek) {}
-        };
-        listener.onProgressChanged(seek, initial-min, false);
-        seek.setOnSeekBarChangeListener(listener);
-        column.addView(seek, new LinearLayout.LayoutParams(-1,58));
     }
 
     private void showAdvancedAudioDialog() {
@@ -1703,21 +1113,6 @@ public final class MainActivity extends Activity {
             public void onProgressChanged(SeekBar seekBar, int valueProgress, boolean fromUser) {
                 int actual = min + valueProgress;
                 value.setText(String.format(Locale.US, "%s: %d", name, actual));
-                if ("Car mode volume".equals(name) || name.endsWith(": Car Volume")) {
-                    EngineConfig.setCarVolume(actual / 100f);
-                    EngineConfig.save(MainActivity.this);
-                    if (!mManualMode) {
-                        SignalState.setMasterVolume(actual / 100f);
-                    }
-                }
-                if ("Whine volume".equals(name)) {
-                    EngineConfig.setWhine(actual);
-                    EngineConfig.save(MainActivity.this);
-                }
-                if ("Turbo volume".equals(name)) {
-                    EngineConfig.setTurboVolume((actual + 1) / 2);
-                    EngineConfig.save(MainActivity.this);
-                }
                 if ("Max boost PSI".equals(name)) {
                     EngineConfig.setMaxBoostPsi(actual);
                     EngineConfig.save(MainActivity.this);
@@ -1845,7 +1240,7 @@ public final class MainActivity extends Activity {
     }
 
     private void updateStatus() {
-        if (mStatus == null) return;
+        if (mMainPage == null) return;
         EngineConfig.Snapshot config = EngineConfig.snapshot();
         int style = config.dashboardStyle < 0 ? baseDashboard : config.dashboardStyle;
         if (mCluster != null && dashChoices != null && mCluster.getStyle() != style) displayStyle(style, dashChoices);
@@ -1853,22 +1248,11 @@ public final class MainActivity extends Activity {
         if (mRunning) mManualMode = ZorstService.testing();
         ControlReceiver.publish(this, config, false);
         if (!mShowingGaugePage) {
-            if (mCurrentEngine != null) {
-                mCurrentEngine.setText(EngineConfig.engineName(config.engineLayout));
-                String aspiration = !EngineConfig.supportsTurbo(config.engineLayout) ? "No turbo"
-                        : config.inductionMode == EngineConfig.SUPERCHARGER ? "Supercharged" : config.turbo ? "Turbo" : "Naturally aspirated";
-                mEngineSummary.setText(config.maxRpm + " RPM limit  /  " + aspiration + (config.profileIndex < 0 ? "" : "  /  " + PROFILES[config.profileIndex] + " profile"));
-            }
-            String mode = mRunning ? (mManualMode ? "Running - test" : "Running - car") : "Stopped";
-            if (config.autoStartDrive) mode += " / auto drive";
-            else if (config.autoStartOn) mode += " / auto on";
-            mStatus.setText(mode);
-            if (mTelemetry != null) {
-                mTelemetry.setText(SignalState.getTelemetryStatus());
-            }
+            mMainPage.refresh(mRunning, mManualMode);
             return;
         }
-        float rpm = SignalState.getAudioRpm();
+        // The renderer retains its final sample after playback stops.
+        float rpm = mRunning ? SignalState.getAudioRpm() : 0f;
         int maxRpm = Math.max(3000, config.maxRpm);
         if (mCluster != null && mShowingGaugePage) {
             DriveSignal signal = SignalState.getSignal();
@@ -1880,7 +1264,7 @@ public final class MainActivity extends Activity {
             mCluster.setValues(rpm, maxRpm, signal.speedKmh, signal.throttle01,
                     displayGear(config), EngineConfig.engineName(config.engineLayout),
                     signal.driveMode < 0 ? (mManualMode ? "TEST" : "DRIVE MODE --") : SignalState.driveModeName(signal.driveMode),
-                    showBoost, SignalState.getAudioBoost());
+                    showBoost, mRunning ? SignalState.getAudioBoost() : 0f);
         }
     }
 
@@ -1928,7 +1312,8 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (mShowingGaugePage) showGaugePage(false); else super.onBackPressed();
+        if (mShowingGaugePage) showGaugePage(false);
+        else if (!mMainPage.back()) super.onBackPressed();
     }
 
     private LinearLayout dialogPanel(String titleText, String subtitle) {
@@ -1973,7 +1358,7 @@ public final class MainActivity extends Activity {
         b.setAllCaps(false);
         b.setBackground(new android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(0x2245d5a6),
-                round(PANEL_2, 8, Color.rgb(58, 70, 78)), null));
+                keyFace(false), null));
         b.setLetterSpacing(0);
         b.setMinHeight(52);
         b.setElevation(0);
@@ -1989,7 +1374,7 @@ public final class MainActivity extends Activity {
     private Button optionButton(String text, boolean selected) {
         Button b = actionButton(text);
         b.setTextColor(selected ? Color.rgb(8, 16, 14) : TEXT);
-        b.setBackground(round(selected ? ACCENT : PANEL_2, 6, selected ? ACCENT : Color.rgb(62, 70, 82)));
+        b.setBackground(keyFace(selected));
         return b;
     }
 
@@ -2165,6 +1550,15 @@ public final class MainActivity extends Activity {
             default:
                 return "Engine";
         }
+    }
+
+    /** The same shaded finish as the keys on the settings pages. */
+    private static GradientDrawable keyFace(boolean lit) {
+        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, lit
+                ? new int[]{0xff6cebcb, 0xff48d7b3, 0xff2fbd99} : new int[]{0xff3c4656, 0xff29313d, 0xff1f252f});
+        d.setCornerRadius(10);
+        d.setStroke(1, lit ? 0xffa8f2de : 0xff4d5766);
+        return d;
     }
 
     private GradientDrawable round(int color, int radius, int strokeColor) {

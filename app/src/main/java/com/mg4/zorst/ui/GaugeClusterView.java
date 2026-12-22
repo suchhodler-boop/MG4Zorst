@@ -16,7 +16,7 @@ import android.view.View;
 
 /** Instrument canvas, composed in a fixed 1920 x 720 design space. */
 public final class GaugeClusterView extends View {
-    public static final int CLASSIC = 0, DIGITAL = 1, FUTURISTIC = 2;
+    public static final int CLASSIC = 0, DIGITAL = 1, FUTURISTIC = 2, CLASSIC_WHITE = 3;
     private long introStart;
     private float intro = 1, sweep, road, shownPedal;
     private float frameSeconds = 1f / 60, speedScale = 1;
@@ -51,17 +51,28 @@ public final class GaugeClusterView extends View {
     private float displaySpeed(float kmh) {
         return kmh * speedScale / (mph ? 1.609344f : 1);
     }
-    private String gear = "P", engine = "Inline 4 Hot Hatch", mode = "NORMAL";
+    private String gear = "P", engine = "Inline 4", mode = "NORMAL";
     private long lastFrame;
 
     public GaugeClusterView(Context context) { super(context); }
     public void setStyle(int value) {
-        int next = value == DIGITAL || value == FUTURISTIC ? value : CLASSIC;
+        int next = value == DIGITAL || value == FUTURISTIC || value == CLASSIC_WHITE ? value : CLASSIC;
         if (next != style) face = revLit = wingLit = null;
         style = next;
+        boolean white = style == CLASSIC_WHITE;
+        ink = white ? 0xff14181c : WHITE;
+        soft = white ? 0xff39424a : SOFT;
+        faint = white ? 0xff4d5760 : MUTED;
+        rail = white ? 0xffb9bdbf : LINE;
+        blue = white ? 0xff0a6496 : BLUE;
+        green = white ? 0xff08714c : GREEN;
+        red = white ? 0xffc81a16 : RED;
         invalidate();
     }
     public int getStyle() { return style; }
+    private boolean classic() { return style == CLASSIC || style == CLASSIC_WHITE; }
+    // Marks and text that sit on the dial faces. White dials need dark ink.
+    private int ink = WHITE, soft = 0xffa9b6bf, faint = MUTED, rail = LINE, blue = BLUE, green = GREEN, red = RED;
 
     public void setValues(float rpm, int maximum, float speed, float pedal, String gear, String engine, String mode) {
         setValues(rpm, maximum, speed, pedal, gear, engine, mode, false, 0f);
@@ -126,7 +137,7 @@ public final class GaugeClusterView extends View {
         }
         prepareFace();
         canvas.drawBitmap(face, 0, 0, null);
-        if (style == CLASSIC) classic(canvas);
+        if (classic()) classic(canvas);
         else if (style == DIGITAL) digital(canvas);
         else future(canvas);
         if (launchReady) {
@@ -169,10 +180,10 @@ public final class GaugeClusterView extends View {
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inMutable = true;
         options.inScaled = false;
-        face = BitmapFactory.decodeResource(getResources(), style == CLASSIC ? R.drawable.cluster_classic :
+        face = style == CLASSIC_WHITE ? TouchPanel.load("classic_white.webp", true) : BitmapFactory.decodeResource(getResources(), style == CLASSIC ? R.drawable.cluster_classic :
                 style == DIGITAL ? R.drawable.cluster_digital : R.drawable.cluster_future, options);
         Canvas c = new Canvas(face);
-        if (style == CLASSIC) classicMarks(c);
+        if (classic()) classicMarks(c);
         else if (style == DIGITAL) digitalMarks(c);
         else futureMarks(c);
     }
@@ -328,7 +339,7 @@ public final class GaugeClusterView extends View {
             c.save();
             c.translate(5,9);
             c.rotate(degrees);
-            quad(c,-tail,-w,len,-1.5f,len,1.5f,-tail,w,0x73000000);
+            quad(c,-tail,-w,len,-1.5f,len,1.5f,-tail,w,style == CLASSIC_WHITE ? 0x38000000 : 0x73000000);
             c.restore();
         }
         c.save();
@@ -351,40 +362,40 @@ public final class GaugeClusterView extends View {
 
     private void dialMarks(Canvas c,boolean tach) {
         place(c,tach ? 1555 : 365,360,BIG);
-        arc(c,292,135,270,LINE,5);
-        if (tach) arc(c,289,366.4f,38.6f,RED,11);
+        arc(c,292,135,270,rail,5);
+        if (tach) arc(c,289,366.4f,38.6f,red,11);
         int steps = tach ? rpmSteps() : mph ? 8 : 12;
         for (int i=0;i<=steps*5;i++) {
             float t = i/(steps*5f);
             double angle = Math.toRadians(135+270*t);
             float x = (float)Math.cos(angle), y = (float)Math.sin(angle);
             boolean major = i%5==0;
-            int ink = tach && t>=.855f ? RED : major ? WHITE : MUTED;
+            int color = tach && t>=.855f ? red : major ? ink : faint;
             int r = major ? 246 : 263;
-            line(c,x*277,y*277,x*r,y*r,ink,major?5:2.4f);
+            line(c,x*277,y*277,x*r,y*r,color,major?5:2.4f);
             if (major) label(c,tach ? rpmTick(i/5,steps) : Integer.toString(i*4),
-                    x*212,y*212,tach?50:38,ink,72);
+                    x*212,y*212,tach?50:38,color,72);
         }
-        arc(c,176,135,270,0xff263139,1.5f);
-        label(c,tach?"RPM":unit(),0,168,27,SOFT,125);
-        label(c,tach?"x 1000":"MG4 EXHAUST",0,221,20,MUTED,149);
+        arc(c,176,135,270,style == CLASSIC_WHITE ? 0xffc3c6c6 : 0xff263139,1.5f);
+        label(c,tach?"RPM":unit(),0,168,27,soft,125);
+        label(c,tach?"x 1000":"MG4 EXHAUST",0,221,20,faint,149);
         c.restore();
     }
 
     private void smallMarks(Canvas c,boolean aux) {
         place(c,aux ? 1097 : 823,460,SMALL);
-        arc(c,99,180,180,LINE,5);
-        if (!aux) arc(c,99,180,27,RED,6);
+        arc(c,99,180,180,rail,5);
+        if (!aux) arc(c,99,180,27,red,6);
         for (int i=0;i<=16;i++) {
             double a = Math.PI*(1+i/16.);
             float x = (float)Math.cos(a), y = (float)Math.sin(a);
             boolean major = i%4==0;
             int r = major ? 76 : 84;
-            line(c,x*92,y*92,x*r,y*r,major ? WHITE : MUTED,major?3.4f:1.6f);
+            line(c,x*92,y*92,x*r,y*r,major ? ink : faint,major?3.4f:1.6f);
         }
-        label(c,!aux?"E":showBoost?"0":"100",-80,19,21,aux?WHITE:RED,40);
-        label(c,!aux?"F":showBoost?"1":"100",80,19,21,WHITE,40);
-        label(c,!aux?"1/2":showBoost?"0.5":"0",0,-58,20,aux && !showBoost?WHITE:MUTED,60);
+        label(c,!aux?"E":showBoost?"0":"100",-80,19,21,aux?ink:red,40);
+        label(c,!aux?"F":showBoost?"1":"100",80,19,21,ink,40);
+        label(c,!aux?"1/2":showBoost?"0.5":"0",0,-58,20,aux && !showBoost?ink:faint,60);
         c.restore();
     }
 
@@ -402,21 +413,25 @@ public final class GaugeClusterView extends View {
         float value = swept(clamp(tach ? shownRpm/maximum : displaySpeed(shownSpeed)/(mph?160:240)));
         // The red band already marks the top of the rev counter.
         float lit = 270*(tach ? Math.min(.857f,value) : value);
-        arc(c,292,135,lit,0x295fcfed,20);
-        arc(c,292,135,lit,BLUE,7);
-        if (lit > 7 && lit == 270*value) arc(c,292,128+lit,7,0xffd8f6ff,7);
-        label(c,tach?revs():velocity(),0,104,78,tach && shownRpm>=maximum*.86f ? RED : WHITE,184);
+        arc(c,292,135,lit,blue & 0xffffff | 0x29000000,20);
+        arc(c,292,135,lit,blue,7);
+        if (lit > 7 && lit == 270*value) arc(c,292,128+lit,7,style == CLASSIC_WHITE ? blue : 0xffd8f6ff,7);
+        label(c,tach?revs():velocity(),0,104,78,tach && shownRpm>=maximum*.86f ? red : ink,184);
         hand(c,135+270*value,false);
         c.restore();
+    }
+
+    private int faceCharge() {
+        return battery<0 ? faint : battery<.15f ? red : battery<.3f ? style == CLASSIC_WHITE ? 0xff925000 : 0xffffba45 : green;
     }
 
     private void batteryDial(Canvas c) {
         place(c,823,460,SMALL);
         float sweepTo = battery < 0 ? 0 : 180*swept(battery);
-        if (sweepTo > 27) arc(c,99,207,sweepTo-27,chargeColor(),5);
+        if (sweepTo > 27) arc(c,99,207,sweepTo-27,faceCharge(),5);
         if (battery >= 0) hand(c,180+sweepTo,true);
-        label(c,percent(battery),0,42,37,WHITE,125);
-        label(c,"BATTERY",0,76,20,chargeColor(),130);
+        label(c,percent(battery),0,42,37,ink,125);
+        label(c,"BATTERY",0,76,20,faceCharge(),130);
         c.restore();
     }
 
@@ -425,7 +440,7 @@ public final class GaugeClusterView extends View {
         place(c,1097,460,SMALL);
         float home = showBoost ? 180 : 270, span = showBoost ? 180 : 90;
         float value = swept(live()), effort = Math.abs(value);
-        int color = value < 0 && regenerating() ? GREEN : BLUE;
+        int color = value < 0 && regenerating() ? green : blue;
         arc(c,99,home,span*value,(color & 0xffffff) | 0x33000000,11+10*effort);
         arc(c,99,home,span*value,color,5+7*effort);
         if (sweep == 0) {
@@ -433,7 +448,7 @@ public final class GaugeClusterView extends View {
             trace(c,home,span,peakDown);
         }
         hand(c,home+span*value,true);
-        label(c,auxValue(),0,42,37,WHITE,125);
+        label(c,auxValue(),0,42,37,ink,125);
         label(c,auxName()+" "+auxUnit(),0,76,20,color,130);
         c.restore();
     }
@@ -441,8 +456,8 @@ public final class GaugeClusterView extends View {
     private void trace(Canvas c,float home,float span,float peak) {
         if (Math.abs(peak) < .03f) return;
         float from = peak > 0 ? Math.max(0,live()) : Math.min(0,live());
-        arc(c,99,home+span*from,span*(peak-from),0x8cffffff,2.5f);
-        arc(c,99,home+span*peak-1.1f,2.2f,WHITE,14);
+        arc(c,99,home+span*from,span*(peak-from),ink & 0xffffff | 0x8c000000,2.5f);
+        arc(c,99,home+span*peak-1.1f,2.2f,ink,14);
     }
 
     private void transmission(Canvas c,boolean vertical) {

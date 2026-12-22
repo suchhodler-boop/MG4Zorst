@@ -1,19 +1,14 @@
 package com.mg4.zorst.ui;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.RectF;
-import android.graphics.Typeface;
-import android.view.MotionEvent;
-import android.view.View;
 
 import com.mg4.zorst.telemetry.EngineConfig;
 
-import java.util.ArrayList;
-
 /** Drive profiles for use from the driver's seat, in a fixed 1920 x 720 design space. */
-final class DriveProfilesView extends View {
+final class DriveProfilesView extends TouchPanel {
     interface Host {
         void changed(int profile);
         void enabled(boolean on);
@@ -27,28 +22,14 @@ final class DriveProfilesView extends View {
             GEARBOX = 4, TRANSMISSION = 5, SHIFT = 6, DASHBOARD = 7;
     private static final int BACK = 1, CLOSE = 2, LIST = 3, TOGGLE = 4, OPEN = 5, TAB = 6,
             FIELD = 7, DOWN = 8, UP = 9, PICK = 10;
-    private static final String[] NAMES = {"Eco", "Normal", "Sports"};
+    static final String[] NAMES = {"Eco", "Normal", "Sports"};
     private static final String[] FIELDS = {"Engine", "Induction", "Overrun", "Volume",
             "Gearbox", "Transmission", "Shift style", "Dashboard"};
-    private static final int BG = 0xff0a0c0f, PANEL = 0xff1e232b, BUTTON = 0xff262c36, ARROW = 0xff333b47;
-    private static final int TEXT = 0xfff4f7f9, SOFT = 0xffc3ccd3, DARK = 0xff08100e;
-
-    private static final class Hit {
-        float left, top, right, bottom;
-        int action, value;
-        boolean same(Hit other) { return other != null && action == other.action && value == other.value; }
-    }
-
     private final Host host;
-    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF rect = new RectF();
-    private final Typeface medium = Typeface.create("sans-serif-medium", Typeface.NORMAL);
-    private final ArrayList<Hit> hits = new ArrayList<>();
-    private Hit pressed;
     private int page = HOME, at, field;
     private int lastKey = -2;
     // Electric, F1 and turbo engines override these. Put them back when stepping past one.
-    private final int[] keptInduction = {-1, -1, -1}, keptOverrun = {-1, -1, -1};
+    private static final int[] keptInduction = {-1, -1, -1}, keptOverrun = {-1, -1, -1};
 
     // The car can change drive mode while this screen is open.
     private final Runnable watcher = new Runnable() {
@@ -118,20 +99,22 @@ final class DriveProfilesView extends View {
             case GEARBOX: return p.gears == 0 ? 0 : p.gears - 3;
             case TRANSMISSION: return MainActivity.transmissionIndex(p.transmission);
             case SHIFT: return p.shift;
-            default: return p.dashboard;
+            default: return MainActivity.dashIndex(p.dashboard);
         }
+    }
+
+    static void changeEngine(EngineConfig.DriveProfile p, int profile, int engine) {
+        if (!unused(p, INDUCTION) && !locked(p, INDUCTION)) keptInduction[profile] = p.inductionMode;
+        if (!unused(p, OVERRUN)) keptOverrun[profile] = p.overrunStyle;
+        p.engine = engine;
+        if (keptInduction[profile] >= 0) p.inductionMode = keptInduction[profile];
+        if (keptOverrun[profile] >= 0) p.overrunStyle = keptOverrun[profile];
     }
 
     private void choose(int field, int choice) {
         EngineConfig.DriveProfile p = EngineConfig.profile(at);
         switch (field) {
-            case ENGINE:
-                if (!unused(p, INDUCTION) && !locked(p, INDUCTION)) keptInduction[at] = p.inductionMode;
-                if (!unused(p, OVERRUN)) keptOverrun[at] = p.overrunStyle;
-                p.engine = choice;
-                if (keptInduction[at] >= 0) p.inductionMode = keptInduction[at];
-                if (keptOverrun[at] >= 0) p.overrunStyle = keptOverrun[at];
-                break;
+            case ENGINE: changeEngine(p, at, choice); break;
             case INDUCTION:
                 if (choice == 0) p.inductionMode = EngineConfig.NONE;
                 else if (choice < 5) { p.inductionMode = EngineConfig.TURBO; p.blowoffStyle = choice - 1; }
@@ -141,7 +124,7 @@ final class DriveProfilesView extends View {
             case GEARBOX: p.gears = MainActivity.GEAR_COUNTS[choice]; break;
             case TRANSMISSION: p.transmission = MainActivity.TRANSMISSION_IDS[choice]; break;
             case SHIFT: p.shift = choice; break;
-            case DASHBOARD: p.dashboard = choice; break;
+            case DASHBOARD: p.dashboard = MainActivity.DASH_IDS[choice]; break;
             case VOLUME: p.volume = choice * 5; break;
         }
         EngineConfig.setProfile(at, p);
@@ -183,135 +166,33 @@ final class DriveProfilesView extends View {
         if (s.profileIndex >= 0 && !s.hasCarMode && s.profileIndex != profile) host.preview(profile);
     }
 
-    private void perform(Hit hit) {
-        switch (hit.action) {
+    @Override void perform(int action, int value) {
+        switch (action) {
             case BACK: back(); break;
             case CLOSE: host.close(); break;
             case LIST: host.list(); break;
             case TOGGLE: host.enabled(!on()); break;
-            case OPEN: select(hit.value); page = PROFILE; break;
-            case TAB: select(hit.value); break;
-            case FIELD: field = hit.value; page = CHOOSE; break;
-            case DOWN: step(hit.value, -1); break;
-            case UP: step(hit.value, 1); break;
-            case PICK: choose(field, hit.value); page = PROFILE; break;
-        }
-        invalidate();
-    }
-
-    private float scale() { return Math.min(getWidth() / 1920f, getHeight() / 720f); }
-
-    private Hit find(MotionEvent event) {
-        float scale = scale();
-        if (scale <= 0) return null;
-        float x = (event.getX() - (getWidth() - 1920 * scale) / 2) / scale;
-        float y = (event.getY() - (getHeight() - 720 * scale) / 2) / scale;
-        for (Hit hit : hits)
-            if (x >= hit.left && x < hit.right && y >= hit.top && y < hit.bottom) return hit;
-        return null;
-    }
-
-    @Override public boolean onTouchEvent(MotionEvent event) {
-        switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                pressed = find(event);
-                invalidate();
-                return true;
-            case MotionEvent.ACTION_UP:
-                Hit hit = find(event), started = pressed;
-                pressed = null;
-                invalidate();
-                if (hit != null && hit.same(started)) {
-                    playSoundEffect(android.view.SoundEffectConstants.CLICK);
-                    perform(hit);
-                }
-                return true;
-            case MotionEvent.ACTION_CANCEL:
-                pressed = null;
-                invalidate();
-                return true;
-            default:
-                return true;
+            case OPEN: select(value); page = PROFILE; break;
+            case TAB: select(value); break;
+            case FIELD: field = value; page = CHOOSE; break;
+            case DOWN: step(value, -1); break;
+            case UP: step(value, 1); break;
+            case PICK: choose(field, value); page = PROFILE; break;
         }
     }
 
-    @Override protected void onDraw(Canvas canvas) {
-        super.onDraw(canvas);
-        hits.clear();
-        canvas.drawColor(BG);
-        float scale = scale();
-        canvas.save();
-        canvas.translate((getWidth() - 1920 * scale) / 2, (getHeight() - 720 * scale) / 2);
-        canvas.scale(scale, scale);
+    @Override void paint(Canvas canvas) {
         // Everything inside a profile needs profiles switched on.
         if (!on()) page = HOME;
         if (page == HOME) home(canvas);
         else if (page == PROFILE) profile(canvas);
         else if (field == VOLUME) volume(canvas);
+        else if (field == DASHBOARD) dashboards(canvas);
         else chooser(canvas);
-        canvas.restore();
-    }
-
-    private void box(Canvas c, float x, float y, float w, float h, float radius, int color) {
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(color);
-        rect.set(x, y, x + w, y + h);
-        c.drawRoundRect(rect, radius, radius, paint);
-    }
-
-    private void button(Canvas c, float x, float y, float w, float h, float radius, int color, int action, int value) {
-        box(c, x, y, w, h, radius, color);
-        Hit hit = new Hit();
-        hit.left = x;
-        hit.top = y;
-        hit.right = x + w;
-        hit.bottom = y + h;
-        hit.action = action;
-        hit.value = value;
-        hits.add(hit);
-        if (hit.same(pressed)) box(c, x, y, w, h, radius, 0x30ffffff);
-    }
-
-    private float text(Canvas c, String s, float x, float y, float size, int color, Paint.Align align,
-                       boolean bold, float width) {
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(color);
-        paint.setTypeface(bold ? Typeface.DEFAULT_BOLD : medium);
-        paint.setTextAlign(align);
-        paint.setTextSize(size);
-        float w = paint.measureText(s);
-        if (w > width) paint.setTextSize(size * width / w);
-        c.drawText(s, x, y + paint.getTextSize() * .355f, paint);
-        return Math.min(w, width);
-    }
-
-    private void stroke(int color, float width) {
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(width);
-        paint.setColor(color);
-    }
-
-    private void line(Canvas c, float x, float y, float u, float v) { c.drawLine(x, y, u, v, paint); }
-
-    private void chevron(Canvas c, float x, float y, float size, int direction, int color) {
-        stroke(color, size * .34f);
-        paint.setStrokeCap(Paint.Cap.ROUND);
-        float tip = x + direction * size * .45f, tail = x - direction * size * .45f;
-        line(c, tail, y - size, tip, y);
-        line(c, tip, y, tail, y + size);
-        paint.setStrokeCap(Paint.Cap.BUTT);
-    }
-
-    private void sign(Canvas c, float x, float y, float size, boolean plus, int color) {
-        stroke(color, size * .32f);
-        line(c, x - size, y, x + size, y);
-        if (plus) line(c, x, y - size, x, y + size);
     }
 
     private float headerButton(Canvas c, float right, String name, int color, int ink, int action, int value) {
-        paint.setTypeface(medium);
-        paint.setTextSize(34);
-        float w = paint.measureText(name) + 76;
+        float w = width(name, 34, false) + 76;
         button(c, right - w, 24, w, 96, 14, color, action, value);
         text(c, name, right - w / 2, 72, 34, ink, Paint.Align.CENTER, false, w);
         return right - w - 20;
@@ -361,9 +242,12 @@ final class DriveProfilesView extends View {
         c.translate(x, y);
         c.scale(190 / 120f, 190 / 120f);
         stroke(color, 3.5f);
-        if (style == GaugeClusterView.CLASSIC) {
+        if (style == GaugeClusterView.CLASSIC || style == GaugeClusterView.CLASSIC_WHITE) {
+            boolean white = style == GaugeClusterView.CLASSIC_WHITE;
+            if (white) paint.setStyle(Paint.Style.FILL_AND_STROKE);
             c.drawCircle(30, 32, 22, paint);
             c.drawCircle(90, 32, 22, paint);
+            if (white) stroke(0xffe01b10, 4.5f);
             line(c, 30, 32, 18, 20);
             line(c, 90, 32, 100, 18);
         } else {
@@ -442,6 +326,25 @@ final class DriveProfilesView extends View {
             text(c, name, x + w / 2, y + h / 2 - (split < 0 ? 0 : 20), size, ink, Paint.Align.CENTER, true, w - 28);
             if (split >= 0) text(c, names[i].substring(0, split), x + w / 2, y + h / 2 + 34, 34, ink,
                     Paint.Align.CENTER, false, w - 28);
+        }
+    }
+
+    private Bitmap faces;
+
+    private void dashboards(Canvas c) {
+        innerHeader(c, NAMES[at] + ": Dashboard");
+        close(c);
+        if (faces == null) faces = load("dials.webp", false);
+        int selected = selected(EngineConfig.profile(at), DASHBOARD);
+        for (int i = 0; i < MainActivity.DASHES.length; i++) {
+            float x = 32 + (i % 2) * 936, y = 144 + (i / 2) * 278;
+            boolean on = i == selected;
+            key(c, x, y, 920, 266, 20, on, MainActivity.PROFILE_COLORS[at], PICK, i);
+            image(c, faces, 0, i * 240, 640, i * 240 + 240, x + 16, y + 15, 628, 236);
+            String[] words = MainActivity.DASHES[i].split(" ");
+            for (int n = 0; n < words.length; n++)
+                text(c, words[n], x + 672, y + 133 + (n - (words.length - 1) / 2f) * 52, 44, on ? DARK : TEXT,
+                        Paint.Align.LEFT, true, 232);
         }
     }
 
