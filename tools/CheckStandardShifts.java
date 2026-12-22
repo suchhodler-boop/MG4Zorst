@@ -43,9 +43,12 @@ public final class CheckStandardShifts {
             System.out.printf("PASS shift style=%d rms=%.1f peak=%d maxStep=%d%n", style, rms, peak, jump);
         }
         for (int mode : new int[]{3, 0, 1, 2}) checkGearbox(mode);
-        for (String profile : EngineRenderer.profileIds()) checkDryEngine(profile);
+        for (String profile : EngineRenderer.profileIds()) {
+            if (hasOwnVoice(profile)) checkOwnVoice(profile);
+            else checkDryEngine(profile);
+        }
         require(Arrays.equals(render(false), render(true)), "Render partition changed PCM");
-        System.out.println("PASS standard shifts, unchanged gearbox, cabin100 reference PCM, all12 engines, fragmented render");
+        System.out.println("PASS standard shifts, unchanged gearbox, cabin100 reference PCM, all " + EngineRenderer.profileIds().length + " engines, fragmented render");
     }
 
     private static void checkGearbox(int mode) {
@@ -99,6 +102,49 @@ public final class CheckStandardShifts {
         require(energy > 1000000, "Silent engine: " + profile);
         require(r.shiftSoundCount() == 0, "Phantom shift: " + profile);
         System.out.println("PASS cabin100 original PCM " + profile);
+    }
+
+    // These voices were added after the reference renderer and never pass through EngineSynth.
+    private static boolean hasOwnVoice(String profile) {
+        return profile.equals("f1v10") || profile.equals("futuristic") || profile.equals("futuristicb");
+    }
+
+    /** Between shifts the renderer must pass a dedicated voice through bit for bit. */
+    private static void checkOwnVoice(String profile) {
+        EngineRenderer r = new EngineRenderer(s -> {
+            s.profile = profile; s.rpm = 3800; s.load = .65; s.pedal = .65;
+            s.lumpyCam = true; s.lumpyIdle = true;
+        }, new Random(132));
+        int blocks = 172;
+        short[] actual = new short[blocks * EngineRenderer.BLOCK * 2], expected = new short[actual.length];
+        r.render(actual, actual.length / 2);
+        short[] pcm = new short[EngineRenderer.BLOCK * 2];
+        byte[] raw = new byte[EngineRenderer.BLOCK * 4];
+        ElectricSwellVoice swell = new ElectricSwellVoice();
+        OrbitVoice orbit = new OrbitVoice();
+        // The renderer supplies constant rpm, load and pedal, and owns a fixed F1 seed.
+        F1EngineSynth f1 = new F1EngineSynth(r, new Random(1010));
+        f1.profile = EngineProfile.get("f1v10");
+        f1.volume = 2;
+        f1.interior = 1;
+        f1.chargerMode = 0;
+        f1.setMuted(false);
+        f1.camAmount = f1.idleAmount = 1;
+        for (int n = 0; n < blocks; n++) {
+            if (profile.equals("futuristic")) swell.render(pcm, EngineRenderer.BLOCK, (3800 - 750) / 5700., 2, true);
+            else if (profile.equals("futuristicb")) orbit.render(pcm, EngineRenderer.BLOCK, (3800 - 850) / (9000 - 850.), .65, 2, true);
+            else {
+                f1.render(raw);
+                for (int i = 0; i < pcm.length; i++) pcm[i] = (short) ((raw[i * 2] & 255) | (raw[i * 2 + 1] << 8));
+            }
+            System.arraycopy(pcm, 0, expected, n * pcm.length, pcm.length);
+        }
+        require(Arrays.equals(actual, expected), "Voice PCM changed outside shifts: " + profile);
+        long energy = 0;
+        for (short sample : actual) energy += (long) sample * sample;
+        require(energy > 1000000, "Silent engine: " + profile);
+        require(r.shiftSoundCount() == 0, "Phantom shift: " + profile);
+        System.out.println("PASS dedicated voice PCM " + profile);
     }
 
     private static short[] render(boolean fragmented) {

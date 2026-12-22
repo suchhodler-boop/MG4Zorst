@@ -12,6 +12,7 @@ import com.mg4.zorst.diagnostics.DiagnosticLogger;
 import com.mg4.zorst.telemetry.SignalState;
 import com.mg4.zorst.telemetry.EngineConfig;
 import com.mg4.zorst.audio.engine.EngineSequence;
+import com.mg4.zorst.audio.engine.EngineWarmup;
 import com.mg4.zorst.R;
 import java.io.DataInputStream;
 import java.io.IOException;
@@ -26,7 +27,10 @@ public final class ZorstAudioPlayer {
     private Thread mThread;
     private boolean mRunning;
     private volatile boolean mStopping;
-    private boolean mFirstPlay = true;
+    /** Everything in the first stretch counts as a cold start, not only the first play. */
+    private static final long COLD_MS = 90000;
+    private static final int REFILL_GAP = 5 * SAMPLE_RATE / BUFFER_FRAMES;
+    private long mFirstPlayMs = -1;
     private int mGeneration;
     private volatile Context mAppContext;
     private final android.os.Handler mDiagnostics = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -44,9 +48,10 @@ public final class ZorstAudioPlayer {
             mRunning = true;
             DiagnosticLogger.log("audio", "start requested");
             int generation = ++mGeneration;
-            boolean warmup = mFirstPlay;
-            mFirstPlay = false;
-            mThread = new Thread(() -> runAudio(generation, warmup), "MG4ZorstAudio");
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (mFirstPlayMs < 0) mFirstPlayMs = now;
+            boolean cold = now - mFirstPlayMs < COLD_MS;
+            mThread = new Thread(() -> runAudio(generation, cold), "MG4ZorstAudio");
             mThread.setPriority(Thread.MAX_PRIORITY);
             mThread.start();
         }
@@ -97,10 +102,10 @@ public final class ZorstAudioPlayer {
         }
     }
 
-    private void runAudio(int generation, boolean warmup) {
+    private void runAudio(int generation, boolean cold) {
         try {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);
-            runTrack(generation, warmup);
+            runTrack(generation, cold);
         } catch (RuntimeException error) {
             DiagnosticLogger.log("audio", "Engine track failed: " + error);
         } finally {
@@ -110,14 +115,27 @@ public final class ZorstAudioPlayer {
         }
     }
 
-    private void runTrack(int generation, boolean warmup) {
+    private static EngineWarmup warm(EngineConfig.Snapshot config, java.util.function.BooleanSupplier alive) {
+        boolean blower = config.inductionMode == EngineConfig.SUPERCHARGER;
+        return EngineWarmup.run(EngineConfig.engineProfileName(config.engineLayout),
+                blower ? 3 : config.turbo ? (config.blowoffStyle == 0 ? 1 : 2) : 0,
+                config.blowoffStyle, config.blowerStyle, config.transmission, 700, alive);
+    }
+
+    private static int resize(AudioTrack track, int frames) {
+        int actual = track.setBufferSizeInFrames(frames);
+        return actual > 0 ? actual : track.getBufferSizeInFrames();
+    }
+
+    private void runTrack(int generation, boolean cold) {
+        EngineWarmup warmed = cold ? warm(EngineConfig.snapshot(), () -> isCurrent(generation)) : null;
+        if (!isCurrent(generation)) return;
         int minBytes = AudioTrack.getMinBufferSize(
                 SAMPLE_RATE,
                 AudioFormat.CHANNEL_OUT_STEREO,
                 AudioFormat.ENCODING_PCM_16BIT);
-        int normalBytes = Math.max(minBytes,
-                Math.max(2, (int) Math.round(0.046 * SAMPLE_RATE / BUFFER_FRAMES)) * BUFFER_FRAMES * 4);
-        int bufferBytes = warmup ? Math.max(normalBytes, 20 * BUFFER_FRAMES * 4) : normalBytes;
+        BufferPlan plan = new BufferPlan(minBytes / 4, cold);
+        int bufferBytes = plan.capacity() * 4;
         DiagnosticLogger.log("audio", "creating track route=" + SignalState.getAudioRouteName()
                 + " minBytes=" + minBytes
                 + " bufferBytes=" + bufferBytes);
@@ -170,16 +188,23 @@ public final class ZorstAudioPlayer {
             engine.setSequence(new EngineSequence(profile, start ? starter(profile) : null, start));
             engine.startPhysics();
             // Before play(), a blocking write can stall forever on a full track.
-            int primeFrames = Math.min(track.getBufferSizeInFrames(), bufferBytes/4);
-            int queued = 0, targetFrames = primeFrames, underruns = 0, stable = 0;
-            boolean playing = false;
+            int targetFrames = resize(track, plan.target());
+            int queued = 0, underruns = 0, sincePrime = 0, lastRefill = 0;
+            boolean playing = false, routerStarted = false;
             int blocks = 0;
+            double slowest = 0;
+            String started = "Last start: " + (warmed == null ? "warm" : String.format(java.util.Locale.US,
+                    "cold, prepared %d blocks in %.0f ms (%.1f ms each)", warmed.blocks, warmed.elapsedMs, warmed.blockMs));
+            report(started, plan, slowest, blocks, true);
             while (isCurrent(generation)) {
                 engine.setStopping(mStopping);
+                long renderStart = System.nanoTime();
                 int samples = engine.render(buffer, BUFFER_FRAMES);
-                if (blocks < 10) {
+                slowest = Math.max(slowest, (System.nanoTime() - renderStart) / 1e6);
+                if (sincePrime < 10) {
                     for (int n=0; n<samples; n++)
-                        buffer[n] = (short)(buffer[n] * (blocks * BUFFER_FRAMES + n/2) / (10 * BUFFER_FRAMES));
+                        buffer[n] = (short)(buffer[n] * (sincePrime * BUFFER_FRAMES + n/2) / (10 * BUFFER_FRAMES));
+                    sincePrime++;
                 }
                 int offset = 0;
                 while (offset < samples && isCurrent(generation)) {
@@ -189,28 +214,37 @@ public final class ZorstAudioPlayer {
                     offset += written;
                     if (!playing) {
                         queued += written;
-                        if (queued >= primeFrames*2 || written == 0) {
+                        if (queued >= targetFrames*2 || written == 0) {
                             track.play();
                             playing = true;
-                            if (outputRouter != null) outputRouter.start();
-                            DiagnosticLogger.log("audio", "playing primedFrames=" + queued/2 + " usage=" + attributes.getUsage());
+                            if (!routerStarted) {
+                                routerStarted = true;
+                                if (outputRouter != null) outputRouter.start();
+                                DiagnosticLogger.log("audio", "playing primedFrames=" + queued/2 + " usage=" + attributes.getUsage());
+                            }
                         }
                     }
                 }
-                if (warmup && blocks % 86 == 85) {
+                if (playing && blocks % 8 == 7) {
                     int count = track.getUnderrunCount();
-                    int next = targetFrames;
                     if (count > underruns) {
-                        stable = 0;
-                        next = primeFrames;
-                    } else if (++stable >= 4) {
-                        next = Math.max(normalBytes/4, targetFrames - 2*BUFFER_FRAMES);
+                        underruns = count;
+                        targetFrames = resize(track, plan.dropout());
+                        report(started, plan, slowest, blocks, true);
+                        // Refill once in one clean gap instead of stuttering on an empty queue.
+                        if (blocks - lastRefill > REFILL_GAP || lastRefill == 0) {
+                            lastRefill = blocks;
+                            track.pause();
+                            track.flush();
+                            playing = false;
+                            queued = sincePrime = 0;
+                        }
                     }
-                    if (next != targetFrames) {
-                        int actual = track.setBufferSizeInFrames(next);
-                        if (actual > 0) targetFrames = actual;
-                    }
-                    underruns = count;
+                }
+                if (blocks % BufferPlan.WINDOW == BufferPlan.WINDOW - 1) {
+                    int before = plan.target();
+                    if (plan.quietWindow() != before) targetFrames = resize(track, plan.target());
+                    report(started, plan, slowest, blocks, false);
                 }
                 if (++blocks % 172 == 0 && DiagnosticLogger.isVerbose()) {
                     AudioDeviceInfo routed = track.getRoutedDevice();
@@ -236,6 +270,16 @@ public final class ZorstAudioPlayer {
             track.release();
             DiagnosticLogger.log("audio", "track released");
         }
+    }
+
+    private void report(String started, BufferPlan plan, double slowest, int blocks, boolean log) {
+        String note = started + String.format(java.util.Locale.US,
+                "\nDropouts: %d in %d s   buffer: %d ms   slowest block: %.1f of 5.8 ms", plan.dropouts(),
+                blocks * BUFFER_FRAMES / SAMPLE_RATE, plan.target() * 1000 / SAMPLE_RATE, slowest);
+        SignalState.setStartupNote(note);
+        // File access stays off the audio thread.
+        if (log && DiagnosticLogger.isEnabled())
+            mDiagnostics.post(() -> DiagnosticLogger.log("audio", note.replace('\n', ' ')));
     }
 
     /** Record actual buses for front/rear diagnosis; never guess a speaker from its list position. */

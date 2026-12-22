@@ -43,6 +43,8 @@ public final class ZorstSynthEngine {
         if (physicsRunning) return;
         physicsRunning = true;
         physicsThread = new Thread(() -> {
+            // Default priority lets a busy boot stall RPM while the audio thread keeps going.
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
             long previous = System.nanoTime();
             while (physicsRunning) {
                 long now = System.nanoTime();
@@ -83,6 +85,11 @@ public final class ZorstSynthEngine {
         powertrain.setTransmission(config.transmission, config.shiftAggression / 100., config.revMatching / 100.);
         powertrain.tick(dt, now, signal.speedKmh, signal.throttle01, signal.ready, neutral,
                 sourceMode, config.maxRpm, noGearbox);
+    }
+
+    /** Saved levels up to the slider midpoint are unchanged. Above it each step counts double. */
+    private static double upperHalf(double gain, double middle) {
+        return gain <= middle ? gain : middle + (gain - middle) * 2;
     }
 
     private double launchRpm, launchTime;
@@ -162,7 +169,7 @@ public final class ZorstSynthEngine {
         launchSound(state, signal);
         state.volume = SignalState.getMasterVolume() * fadeStep / 8.0;
         state.overrunStyle = config.overrunStyle;
-        state.bovGain = config.bovVolume / 100.0;
+        state.bovGain = upperHalf(config.bovVolume / 100.0, 2);
         state.liftSeconds = -1;
         // Regen telemetry is intermittent. One full lift starts a continuous window;
         // only a fresh pedal application can arm the next one.
@@ -193,7 +200,7 @@ public final class ZorstSynthEngine {
         state.blowerStyle = config.blowerStyle;
         state.pulleyRatio = config.pulleyRatio / 100.0;
         state.peakBar = config.peakTenths / 10.0;
-        state.chargerVolume = (blower ? config.whineVolume : config.turboVolume) / 100.0;
+        state.chargerVolume = blower ? config.whineVolume / 100.0 : upperHalf(config.turboVolume / 100.0, 1);
         state.lumpyCam = config.lumpyCam;
         state.lumpyIdle = config.lumpyIdle;
         if (config.engineLayout == EngineConfig.ENGINE_F1_V10) {

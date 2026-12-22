@@ -76,14 +76,14 @@ public final class EngineRenderer implements SoundSource {
                     activeVoice = "combustion";
                     synth.overrunStyle = state.overrunStyle;
                     synth.liftSeconds = state.liftSeconds;
-                    synth.bovGain = bounded(state.bovGain, 0, 3);
+                    synth.bovGain = bounded(state.bovGain, 0, 6);
                     synth.profile = EngineProfile.get(profileId);
                     if (synth.profile == null) synth.profile = EngineProfile.get("r4");
                     synth.volume = bounded(state.volume, 0, 5);
                     synth.interior = 1;
                     synth.induction(state.charger, state.blowoffStyle, state.blowerStyle,
                             state.pulleyRatio, state.peakBar);
-                    synth.chargerVolume = bounded(state.chargerVolume, 0, 1);
+                    synth.chargerVolume = bounded(state.chargerVolume, 0, 3);
                     synth.setMuted(!state.ready);
                     synth.camAmount = state.lumpyCam ? 1 : 0;
                     synth.idleAmount = state.lumpyIdle ? 1 : 0;

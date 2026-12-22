@@ -4,7 +4,7 @@ MG4Zorst generates engine sound in real time on the MG4 head unit (Android 9 / A
 The sound follows your accelerator input, road speed, engine load and regenerative
 braking. Choose from 18 engine profiles and three instrument layouts.
 
-[Download the latest release: v0.2.24](https://github.com/suchhodler-boop/MG4Zorst/releases/latest) | [Release history](https://github.com/suchhodler-boop/MG4Zorst/releases)
+[Download the latest release: v0.2.25](https://github.com/suchhodler-boop/MG4Zorst/releases/latest) | [Release history](https://github.com/suchhodler-boop/MG4Zorst/releases)
 
 **Updating from v0.2.13?** Use **Save APK** and open the file in Downloads,
 or use MG4 Install. Do not use **Update now**.
@@ -108,7 +108,7 @@ Use the Android SDK with platform 28 and a compatible JDK:
 .\tools\sign_release.ps1
 ```
 
-Output: `app/build/outputs/apk/release/MG4Zorst-0.2.24-platform-signed.apk`.
+Output: `app/build/outputs/apk/release/MG4Zorst-0.2.25-platform-signed.apk`.
 The release uses the existing platform key and v1 signing for the MG head unit.
 The APK does not package engine WAV/RAW banks or a native engine-sim core.
 

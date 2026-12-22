@@ -23,7 +23,7 @@ public final class DashboardCheck extends Instrumentation {
                 EngineConfig.setEngineLayout(EngineConfig.ENGINE_TURBO_4);
                 if (!EngineConfig.snapshot().turbo) throw new AssertionError("Turbo 4 not boosted by default");
                 EngineConfig.setTurboEnabled(false); EngineConfig.save(activity); EngineConfig.load(activity);
-                if (EngineConfig.snapshot().turbo) throw new AssertionError("Turbo selection not remembered");
+                if (!EngineConfig.snapshot().turbo) throw new AssertionError("Turbo 4 must stay turbocharged");
                 EngineConfig.setTurboEnabled(true); EngineConfig.save(activity);
                 EngineConfig.setEngineLayout(EngineConfig.ENGINE_V6); EngineConfig.save(activity); EngineConfig.load(activity);
                 if (EngineConfig.snapshot().cylinders != 6) throw new AssertionError("V6 config failed");

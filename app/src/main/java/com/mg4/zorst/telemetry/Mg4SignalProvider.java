@@ -28,6 +28,10 @@ public final class Mg4SignalProvider {
     private static final int BRAKE_VALID = 0x214015a3;
     private static final int POWER_VALID = 0x2140159e;
     private final LaunchControl launch = new LaunchControl();
+    private final GearReader gears = new GearReader();
+    private long nextGearRead;
+    private int directGear = -1;
+    private String gearNote = "";
     private LaunchControl.Phase previous = LaunchControl.Phase.OFF;
     private long lastTrace, lastFlags, armedAt;
     private float brakeValid, powerValid;
@@ -69,7 +73,7 @@ public final class Mg4SignalProvider {
         float rawAccelDecel = readFloat(PROP_SENSOR_ACC_PEDAL_POS);
         // This is an INT32 percentage. Avoid a stale callback across zero or release.
         float rawPowerPercent = readInteger(PROP_SENSOR_DRIVE_EFFICIENCY);
-        float rawGear = readFloat(PROP_GEAR);
+        float rawGear = readGear(now, rawSpeed);
         float rawEngineState = readFloat(PROP_ENGINE_STATE);
         float rawDriveMode = readFloat(PROP_DRIVE_MODE);
 
@@ -350,6 +354,29 @@ public final class Mg4SignalProvider {
             }
         } catch (Throwable ignored) {
         }
+    }
+
+    /** An old pushed gear once stayed on the dials for a whole drive, so check the car too. */
+    private float readGear(long now, float speed) {
+        if (now >= nextGearRead) {
+            nextGearRead = now + 200;
+            float value = readInteger(PROP_GEAR);
+            if (Float.isNaN(value)) {
+                Number n = getNumberProperty(PROP_GEAR, Float.class, AREA_GLOBAL);
+                if (n == null) n = getNumberProperty(PROP_GEAR, Float.class, AREA_ZERO);
+                if (n != null) value = n.floatValue();
+            }
+            directGear = Float.isNaN(value) ? -1 : Math.round(value);
+        }
+        Number pushed = mCallbackValues.get(PROP_GEAR);
+        int gear = gears.read(now, directGear, pushed == null ? -1 : Math.round(pushed.floatValue()),
+                getFreshCallback(PROP_GEAR) != null, speed);
+        if (!gears.note().equals(gearNote)) {
+            gearNote = gears.note();
+            SignalState.setGearNote(gearNote);
+            DiagnosticLogger.log("gear", gearNote);
+        }
+        return gear < 0 ? Float.NaN : gear;
     }
 
     private float readInteger(int id) {

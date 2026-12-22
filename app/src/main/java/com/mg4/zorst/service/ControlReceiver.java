@@ -125,7 +125,7 @@ public final class ControlReceiver extends BroadcastReceiver {
             case PREFIX + "SET_INDUCTION":
                 int mode = i.getIntExtra("induction", -2);
                 if (!EngineConfig.supportsTurbo(s.engineLayout) || mode < (p == null ? -1 : 0)
-                        || mode > 2) return false;
+                        || mode > 2 || EngineConfig.alwaysTurbo(s.engineLayout) && mode != EngineConfig.TURBO) return false;
                 int style = i.getIntExtra("style", -1);
                 if (i.hasExtra("style") && (mode <= 0 || style < 0 || style > (mode == 1 ? 3 : 2))) return false;
                 if (p != null) {

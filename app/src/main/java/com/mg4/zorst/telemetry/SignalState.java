@@ -27,6 +27,14 @@ public final class SignalState {
     private static String sTelemetryStatus = "Telemetry: waiting";
     private static String sAudioDebugStatus = "Audio: waiting";
     private static volatile String sAudioOutputStatus = "Playback stopped; no active output";
+    private static volatile String sStartupNote = "Last start: none yet";
+    private static volatile String sGearNote = "";
+
+    /** Short results for the Diagnostics screen, readable without exporting a log. */
+    public static void setStartupNote(String note) { sStartupNote = note; }
+    public static String getStartupNote() { return sStartupNote; }
+    static void setGearNote(String note) { sGearNote = note; }
+    public static String getGearNote() { return sGearNote.isEmpty() ? "Gear mismatches: none" : sGearNote; }
 
     public static void setAudioOutputStatus(String status) { sAudioOutputStatus = status; }
     public static String getAudioOutputStatus() { return sAudioOutputStatus; }

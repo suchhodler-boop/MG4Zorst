@@ -68,6 +68,8 @@ public final class EngineConfig {
     public static final int NONE = 0, TURBO = 1, SUPERCHARGER = 2;
     public static final int INHERIT = -1;
     public static final int GLOBAL = ENGINE_COUNT;
+    /** Saved turbo gain. 100 was the old maximum and shows as 200% on the slider. */
+    public static final int MAX_TURBO_GAIN = 200, MAX_BOV_VOLUME = 400;
     private static final int[] DEFAULT_RATIOS = {236, 213, 222};
     private static final InductionSettings[] induction = new InductionSettings[ENGINE_COUNT + 1];
     static {
@@ -82,7 +84,7 @@ public final class EngineConfig {
 
         private InductionSettings(int slot) {
             this.slot = slot;
-            inductionMode = slot == GLOBAL ? NONE : INHERIT;
+            inductionMode = slot == GLOBAL ? NONE : alwaysTurbo(slot) ? TURBO : INHERIT;
             pulleyRatio = DEFAULT_RATIOS[0];
             whineVolume = 65;
             turboVolume = 70;
@@ -104,11 +106,24 @@ public final class EngineConfig {
             blowerStyle = clampPercent(p.getInt(pref("blower"), 0), 0, 2);
             pulleyRatio = clampPercent(p.getInt(pref("pulley"), DEFAULT_RATIOS[blowerStyle]), 100, 350);
             whineVolume = clampPercent(p.getInt(pref("whine"), 65), 0, 100);
-            bovVolume = clampPercent(p.getInt(pref("bov_volume"), 200), 0, 300);
-            turboVolume = clampPercent(p.getInt(pref("turbo_gain"), sTurboVolume), 0, 100);
+            bovVolume = clampPercent(p.getInt(pref("bov_volume"), 200), 0, MAX_BOV_VOLUME);
+            turboVolume = clampPercent(p.getInt(pref("turbo_gain"), sTurboVolume), 0, MAX_TURBO_GAIN);
             turboPeak = clampPercent(p.getInt(pref("turbo_peak"), p.contains("turbo_psi") ?
                     Math.round(sMaxBoostPsi / 1.45f) : 10), 1, 10);
             blowerPeak = clampPercent(p.getInt(pref("blower_peak"), 8), 1, 10);
+        }
+
+        /** Older versions let turbo engines run without one. Keep how they were tuned. */
+        private void lockTurbo() {
+            if (!alwaysTurbo(slot) || inductionMode == TURBO) return;
+            if (inductionMode == INHERIT) {
+                InductionSettings global = induction[GLOBAL];
+                blowoffStyle = global.blowoffStyle;
+                turboVolume = global.turboVolume;
+                bovVolume = global.bovVolume;
+                turboPeak = global.turboPeak;
+            }
+            inductionMode = TURBO;
         }
 
         private void save(SharedPreferences.Editor e) {
@@ -156,7 +171,8 @@ public final class EngineConfig {
         synchronized (LOCK) {
             int slot = settings.slot;
             if (slot != GLOBAL && !supportsTurbo(slot)) return;
-            settings.inductionMode = clampPercent(settings.inductionMode, slot == GLOBAL ? NONE : INHERIT, SUPERCHARGER);
+            settings.inductionMode = alwaysTurbo(slot) ? TURBO
+                    : clampPercent(settings.inductionMode, slot == GLOBAL ? NONE : INHERIT, SUPERCHARGER);
             induction[slot] = copyOf(settings);
         }
     }
@@ -239,7 +255,8 @@ public final class EngineConfig {
 
         private void validate() {
             engine = clampEngineLayout(engine);
-            inductionMode = supportsTurbo(engine) ? clampPercent(inductionMode,0,2) : NONE;
+            inductionMode = alwaysTurbo(engine) ? TURBO
+                    : supportsTurbo(engine) ? clampPercent(inductionMode,0,2) : NONE;
             blowoffStyle = clampPercent(blowoffStyle,0,3);
             blowerStyle = clampPercent(blowerStyle,0,2);
             transmission = clampPercent(transmission,-1,3);
@@ -354,6 +371,8 @@ public final class EngineConfig {
 
     public static void load(Context context) {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        // Wait for the file here, not while holding the lock the audio thread needs.
+        p.contains("overrun_default");
         synchronized (LOCK) {
             boolean legacyOverrun = !p.contains("overrun_default");
             globalOverrun = clampPercent(p.getInt("overrun_default", 0), 0, 3);
@@ -429,6 +448,7 @@ public final class EngineConfig {
                         p.getFloat(key("engine_volume", i), legacyVolume)));
             }
             for (InductionSettings settings : induction) settings.load(p);
+            for (InductionSettings settings : induction) settings.lockTurbo();
             launchAudio = p.getBoolean("launch_audio", p.getBoolean("launch_audio_test", true));
             sLoggingEnabled = p.getBoolean("logging_enabled", false);
             sVerboseLogging = p.getBoolean("verbose_logging", false);
@@ -582,7 +602,7 @@ public final class EngineConfig {
 
     public static void setTurboEnabled(boolean enabled) {
         synchronized (LOCK) {
-            if (!supportsTurbo(activeEngine())) return;
+            if (!supportsTurbo(activeEngine()) || alwaysTurbo(activeEngine())) return;
             int mode = enabled ? TURBO : NONE;
             if (profilesEnabled) selected().inductionMode = mode;
             else induction[sEngineLayout].inductionMode = mode;
@@ -601,7 +621,7 @@ public final class EngineConfig {
     }
 
     public static void setTurboVolume(int volume) {
-        synchronized (LOCK) { tuning(activeEngine()).turboVolume = clampPercent(volume, 0, 100); }
+        synchronized (LOCK) { tuning(activeEngine()).turboVolume = clampPercent(volume, 0, MAX_TURBO_GAIN); }
     }
 
     public static void setMaxBoostPsi(int psi) {
@@ -1003,6 +1023,11 @@ public final class EngineConfig {
     public static boolean supportsTurbo(int engineLayout) {
         int engine = clampEngineLayout(engineLayout);
         return engine != ENGINE_F1_V10 && engine != ENGINE_FUTURISTIC && engine != ENGINE_FUTURISTIC_B;
+    }
+
+    /** Turbo 4 and TT V8 are turbo engines, so induction is fixed. Blowoff and tuning still apply. */
+    public static boolean alwaysTurbo(int engineLayout) {
+        return engineLayout == ENGINE_TURBO_4 || engineLayout == ENGINE_V8_TWIN_TURBO;
     }
 
     public static void setFollowDriveMode(boolean enabled) { synchronized (LOCK) { sFollowDriveMode = enabled; } }

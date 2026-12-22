@@ -303,7 +303,7 @@ final class EngineSynth {
         }
         double d19 = this.boost;
         double d20 = (((0.88d * d19) + 0.12d) * 3700.0d) + 1800.0d;
-        double dPow = (z4 && zFiring) ? Math.pow(d19, 2.2d) * 0.12d : 0.0d;
+        double dPow = (z4 && zFiring) ? Math.pow(d19, 2.2d) * 0.18d : 0.0d;
         double blowerGain = zFiring ? 2.1 * Math.sqrt(peak / .8) : 0;
         double shaftRpm = sim.rpm();
         double d21 = this.chargerVolume;

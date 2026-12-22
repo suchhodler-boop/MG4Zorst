@@ -59,7 +59,7 @@ import java.util.Locale;
 public final class MainActivity extends Activity {
     private static final int REQUEST_WRITE_STORAGE_FOR_UPDATE = 41;
     private static final int REQUEST_WRITE_STORAGE_FOR_LOG = 42;
-    private static final String FALLBACK_VERSION = "0.2.24";
+    private static final String FALLBACK_VERSION = "0.2.25";
     private static final java.util.concurrent.atomic.AtomicBoolean updating = new java.util.concurrent.atomic.AtomicBoolean();
     private static final String PUBLISHED_VERSION_PREFIX = "Published version: ";
     private static final String RELEASES_LATEST_URL = "https://api.github.com/repos/suchhodler-boop/MG4Zorst/releases/latest";
@@ -513,7 +513,7 @@ public final class MainActivity extends Activity {
         SeekBar carVolume = addSlider(levels, "Car mode volume", Math.round(config.carVolume * 100f), 0, 500);
         boolean sc = config.inductionMode == EngineConfig.SUPERCHARGER;
         SeekBar turboVolume = addSlider(levels, sc ? "Whine volume" : "Turbo volume",
-                sc ? config.whineVolume : config.turboVolume, 0, 100);
+                sc ? config.whineVolume : config.turboVolume * 2, 0, sc ? 100 : EngineConfig.MAX_TURBO_GAIN * 2);
         turboVolume.setEnabled(EngineConfig.supportsTurbo(config.engineLayout));
         CheckBox autoOn = check("Auto start on", config.autoStartOn);
         CheckBox autoDrive = check("Auto start drive", config.autoStartDrive);
@@ -870,24 +870,24 @@ public final class MainActivity extends Activity {
     }
 
     private static final String[] PROFILES = {"ECO/Snow", "Normal/Custom", "Sports"};
-    private static final int[] PROFILE_COLORS = {0xff48d7b3, 0xff67baff, 0xffff8267};
-    private static final String[] OVERRUN = {"Off", "Subtle", "Sport", "Aggressive"};
-    private static final String[] DASHES = {"Classic", "Digital", "Futuristic"};
-    private static final String[] INDUCTION = {"None", "Turbo / Standard BOV", "Turbo / Flutter",
+    static final int[] PROFILE_COLORS = {0xff48d7b3, 0xff67baff, 0xffff8267};
+    static final String[] OVERRUN = {"Off", "Subtle", "Sport", "Aggressive"};
+    static final String[] DASHES = {"Classic", "Digital", "Futuristic"};
+    static final String[] INDUCTION = {"None", "Turbo / Standard BOV", "Turbo / Flutter",
             "Turbo / Surge", "Turbo / Snap", "Supercharger / Hellcat",
             "Supercharger / Classic Roots", "Supercharger / Street Blower"};
     private Button[] dashChoices;
     private int baseDashboard;
 
-    private static final int[] GEAR_COUNTS = {0, 4, 5, 6};
-    private static final String[] TRANSMISSIONS = {"Inherit", "Classic", "Modern", "DSG", "Race"};
+    static final int[] GEAR_COUNTS = {0, 4, 5, 6};
+    static final String[] TRANSMISSIONS = {"Inherit", "Classic", "Modern", "DSG", "Race"};
     // Stored IDs from the first transmission test are independent of menu order.
-    private static final int[] TRANSMISSION_IDS = {-1, 3, 0, 1, 2};
-    private static int transmissionIndex(int id) {
+    static final int[] TRANSMISSION_IDS = {-1, 3, 0, 1, 2};
+    static int transmissionIndex(int id) {
         for (int i = 0; i < TRANSMISSION_IDS.length; i++) if (TRANSMISSION_IDS[i] == id) return i;
         return 0;
     }
-    private static final String[] SHIFT_STYLES = {"Early", "Normal", "Sport", "Hold to limiter"};
+    static final String[] SHIFT_STYLES = {"Early", "Normal", "Sport", "Hold to limiter"};
 
     private String engineTransmissionLabel(int type) {
         String value = type < 0 ? "Global (" + TRANSMISSIONS[transmissionIndex(
@@ -917,7 +917,7 @@ public final class MainActivity extends Activity {
         showDialog(dialog, panel, 640);
     }
 
-    private static final String[] GEAR_NAMES = {"Continuous", "4 speed", "5 speed", "6 speed"};
+    static final String[] GEAR_NAMES = {"Continuous", "4 speed", "5 speed", "6 speed"};
 
     private void showOverrunDialog() {
         showOverrunChoices(null);
@@ -964,6 +964,53 @@ public final class MainActivity extends Activity {
     }
 
     private void showProfiles() {
+        if (getSharedPreferences("dashboard", MODE_PRIVATE).getBoolean("profile_list", false)) showProfileList();
+        else showProfilePanels();
+    }
+
+    // Remember the view the driver last chose.
+    private void switchProfileView(Dialog from, boolean list) {
+        getSharedPreferences("dashboard", MODE_PRIVATE).edit().putBoolean("profile_list", list).apply();
+        from.dismiss();
+        if (list) showProfileList(); else showProfilePanels();
+    }
+
+    private void showProfilePanels() {
+        Dialog dialog = settingsDialog();
+        DriveProfilesView view = new DriveProfilesView(this, new DriveProfilesView.Host() {
+            public void changed(int profile) {
+                if (profile == EngineConfig.snapshot().profileIndex) applyProfile();
+                else EngineConfig.save(MainActivity.this);
+            }
+            public void enabled(boolean on) {
+                EngineConfig.setProfilesEnabled(on);
+                applyProfile();
+            }
+            public void preview(int profile) {
+                EngineConfig.previewProfile(profile);
+                applyProfile();
+            }
+            public void list() { switchProfileView(dialog, true); }
+            public void close() { dialog.dismiss(); }
+        });
+        dialog.setOnKeyListener((d, key, event) -> key == android.view.KeyEvent.KEYCODE_BACK
+                && event.getAction() == android.view.KeyEvent.ACTION_UP && view.back());
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setContentView(view, new ViewGroup.LayoutParams(-1, -1));
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            window.getDecorView().setSystemUiVisibility(getWindow().getDecorView().getSystemUiVisibility());
+        }
+        dialog.show();
+        if (window != null) {
+            window.getDecorView().setPadding(0, 0, 0, 0);
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        }
+    }
+
+    private void showProfileList() {
         Dialog dialog = settingsDialog();
         LinearLayout panel = dialogPanel("DRIVE PROFILES", "");
         android.widget.Switch follow = new android.widget.Switch(this);
@@ -974,6 +1021,11 @@ public final class MainActivity extends Activity {
         follow.setPadding(0,0,40,0);
         follow.setChecked(EngineConfig.snapshot().profileIndex >= 0);
         ((LinearLayout)panel.getChildAt(0)).addView(follow, 1, new LinearLayout.LayoutParams(-2,56));
+        Button big = actionButton("Big panels");
+        big.setOnClickListener(v -> switchProfileView(dialog, false));
+        LinearLayout.LayoutParams bigSize = new LinearLayout.LayoutParams(180, 52);
+        bigSize.rightMargin = 40;
+        ((LinearLayout)panel.getChildAt(0)).addView(big, 1, bigSize);
         LinearLayout columns = new LinearLayout(this);
         panel.addView(columns, matchWrap());
         Button[] titles = new Button[3];
@@ -1062,10 +1114,13 @@ public final class MainActivity extends Activity {
                     LinearLayout panel = dialogPanel(PROFILES[index] + "  /  " + labels[field], "");
                     String[] names = options[field];
                     int count = names.length > 10 ? 3 : names.length > 5 ? 2 : 1;
+                    boolean locked = field == 1 && EngineConfig.alwaysTurbo(p.engine);
                     LinearLayout line = null;
                     for (int n=0; n<names.length; n++) {
                         int choice = n;
-                        if (n%count == 0) {
+                        // Turbo engines keep their turbo: offer only the blowoff types.
+                        if (locked && (n == 0 || n > 4)) continue;
+                        if (line == null || line.getChildCount() == count) {
                             line = new LinearLayout(this);
                             panel.addView(line, matchWrap());
                         }
@@ -1223,6 +1278,7 @@ public final class MainActivity extends Activity {
         String[] names = {"Global", "NA", "Turbo", "Supercharger"};
         for (int mode = EngineConfig.INHERIT; mode <= EngineConfig.SUPERCHARGER; mode++) {
             final int value = mode;
+            if (EngineConfig.alwaysTurbo(engine) && mode != EngineConfig.TURBO) continue;
             Button button = optionButton(names[mode+1], mode == selected);
             button.setSelected(mode == selected);
             button.setPadding(16, 0, 16, 0);
@@ -1307,6 +1363,7 @@ public final class MainActivity extends Activity {
         int first = slot == EngineConfig.GLOBAL ? EngineConfig.NONE : EngineConfig.INHERIT;
         for (int i=first; i<=EngineConfig.SUPERCHARGER; i++) {
             final int mode = i;
+            if (EngineConfig.alwaysTurbo(slot)) break;
             inductionChoice(slot, body, modes, names[i+1], s.inductionMode == mode, () -> {
                 s.inductionMode = mode;
                 EngineConfig.setInductionSettings(s);
@@ -1350,14 +1407,14 @@ public final class MainActivity extends Activity {
                         EngineConfig.setInductionSettings(s);
                     }, sc ? 82 : 59);
         }
-        inductionSlider(tuning, sc ? "Whine volume" : "Turbo volume", sc ? s.whineVolume : s.turboVolume,
-                false, volume -> {
+        inductionSlider(tuning, sc ? "Whine volume" : "Turbo volume", sc ? s.whineVolume : s.turboVolume * 2,
+                false, sc ? 100 : EngineConfig.MAX_TURBO_GAIN * 2, volume -> {
                     if (sc) s.whineVolume = volume;
-                    else s.turboVolume = volume;
+                    else s.turboVolume = (volume + 1) / 2;
                     EngineConfig.setInductionSettings(s);
                 });
         if (!sc) {
-            inductionSlider(tuning, "BOV volume", s.bovVolume, false, 300, volume -> {
+            inductionSlider(tuning, "BOV volume", s.bovVolume, false, EngineConfig.MAX_BOV_VOLUME, volume -> {
                 s.bovVolume = volume;
                 EngineConfig.setInductionSettings(s);
             });
@@ -1469,7 +1526,8 @@ public final class MainActivity extends Activity {
         path.setGravity(Gravity.CENTER);
         panel.addView(path, matchWrap());
 
-        TextView status = label(SignalState.getTelemetryStatus() + "\n" + SignalState.getAudioDebugStatus(), 13, TEXT);
+        TextView status = label(SignalState.getTelemetryStatus() + "\n" + SignalState.getAudioDebugStatus()
+                + "\n" + SignalState.getGearNote() + "\n" + SignalState.getStartupNote(), 13, TEXT);
         status.setPadding(14, 12, 14, 12);
         status.setBackground(round(Color.rgb(12, 14, 18), 10, Color.rgb(54, 62, 72)));
         panel.addView(status, matchWrap());
@@ -1657,7 +1715,7 @@ public final class MainActivity extends Activity {
                     EngineConfig.save(MainActivity.this);
                 }
                 if ("Turbo volume".equals(name)) {
-                    EngineConfig.setTurboVolume(actual);
+                    EngineConfig.setTurboVolume((actual + 1) / 2);
                     EngineConfig.save(MainActivity.this);
                 }
                 if ("Max boost PSI".equals(name)) {

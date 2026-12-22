@@ -117,7 +117,8 @@ outside profiles resets its pulley to that style's default, like the app.
 | TT V8 | v8tt | Orbit EV | futuristicb |
 
 Disable induction and overrun controls for `f1v10`, `futuristic` and
-`futuristicb`. Unsupported selections and out-of-range values are rejected.
+`futuristicb`. `r4t` and `v8tt` are always turbocharged: only induction 1 is
+accepted, with any turbo style. Unsupported selections and out-of-range values are rejected.
 With profiles on, changes persist to the active profile (including its engine);
 -1 inheritance is not available. With profiles off, edits use the base engine
 and its overrides. No command overwrites global induction or overrun defaults.
