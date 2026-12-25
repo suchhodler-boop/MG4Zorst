@@ -3,6 +3,17 @@ package com.mg4.zorst.service;
 /** Session-only decisions. Unknown gear is not a new drive cycle. */
 final class PlaybackOverride {
     private boolean stopped, parked, started;
+    private boolean parkArmed;
+
+    boolean returnedToPark(boolean enabled, int gear) {
+        if (!enabled) parkArmed = false;
+        else if (gear >= 2 && gear <= 4) parkArmed = true;
+        else if (gear == 1 && parkArmed) {
+            parkArmed = false;
+            return true;
+        }
+        return false;
+    }
 
     void stop(boolean inPark) {
         stopped = true;
@@ -12,6 +23,7 @@ final class PlaybackOverride {
 
     void start() {
         clear();
+        parkArmed = false;
         started = true;
     }
 

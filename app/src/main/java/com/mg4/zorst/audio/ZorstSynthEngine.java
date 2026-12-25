@@ -20,6 +20,8 @@ public final class ZorstSynthEngine {
     private volatile boolean stopping;
     private EngineConfig.Snapshot audible;
     private int fadeStep = 8;
+    private static final int MUTE_FRAMES = EngineRenderer.RATE / 50;
+    private int profileGain = -1;
     private double liftTime = -1;
     private boolean liftArmed;
     private boolean firstReady = true;
@@ -35,6 +37,17 @@ public final class ZorstSynthEngine {
     public int render(short[] output, int frames) {
         int written = renderer.render(output, frames);
         if (sequence != null) sequence.mix(output, frames);
+        // Gate the complete stereo mix, including starter samples, without stopping the session.
+        int target = audible != null && audible.silentProfile ? 0 : MUTE_FRAMES;
+        if (profileGain < 0) profileGain = target;
+        if (profileGain == 0 && target == 0) java.util.Arrays.fill(output, 0, written, (short) 0);
+        else if (profileGain != target) {
+            for (int i = 0; i < written; i += 2) {
+                profileGain += Integer.signum(target - profileGain);
+                output[i] = (short) (output[i] * profileGain / MUTE_FRAMES);
+                output[i+1] = (short) (output[i+1] * profileGain / MUTE_FRAMES);
+            }
+        }
         SignalState.setAudioBoost((float) renderer.boost());
         return written;
     }

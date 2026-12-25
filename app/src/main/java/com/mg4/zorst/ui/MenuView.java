@@ -26,7 +26,7 @@ final class MenuView extends TouchPanel {
     }
 
     static final int HOME = 0, ENGINES = 1, TUNING = 2, INDUCTION = 3, TRANSMISSION = 4, LEVELS = 5, MORE = 6;
-    static final int START_ON = 0, START_DRIVE = 1, DIALS_FIRST = 2, START_SOUNDS = 3, REMOTE = 4;
+    static final int START_ON = 0, START_DRIVE = 1, STOP_PARK = 2, DIALS_FIRST = 3, START_SOUNDS = 4, REMOTE = 5;
     static final int SHOW_DIALS = 100, SHOW_PROFILES = 101, SHOW_TEST = 102, SHOW_DIAGNOSTICS = 103,
             SHOW_UPDATES = 104, APP_ICON = 105;
 
@@ -86,7 +86,8 @@ final class MenuView extends TouchPanel {
         long state = 0;
         for (int n : new int[]{playing ? 1 : 0, testing ? 1 : 0, s.profileIndex, s.engineLayout, s.inductionMode,
                 s.blowoffStyle, s.blowerStyle, s.overrunStyle, Math.round(s.carVolume * 20), s.gearMode,
-                s.transmission, s.shiftStyle, s.autoStartOn ? 1 : 0, s.autoStartDrive ? 1 : 0})
+                s.transmission, s.shiftStyle, s.autoStartOn ? 1 : 0, s.autoStartDrive ? 1 : 0,
+                s.stopInPark ? 1 : 0, s.silentProfile ? 1 : 0})
             state = state * 31 + n + 1;
         // Starting takes a moment, so trust a tap on Start or Stop until the service has caught up.
         boolean waiting = android.os.SystemClock.uptimeMillis() - tapped < 2500;
@@ -121,6 +122,7 @@ final class MenuView extends TouchPanel {
             if (engine == now.engineLayout) at = count;
             count++;
         }
+        if (now.silentProfile) at = by > 0 ? -1 : 0;
         at = (at + by + count) % count;
         for (int[] group : ENGINE_GROUPS) {
             if (at < group.length) { engine(group[at]); return; }
@@ -385,6 +387,7 @@ final class MenuView extends TouchPanel {
         appIcon(c);
         text(c, "MG4 Exhaust", 138, 66, 36, TEXT, Paint.Align.LEFT, false, 260);
         String status = playing ? testing ? "Test running" : "Running" : "Stopped";
+        if (playing && now.silentProfile) status = "Silent profile";
         if (!playing && now.autoStartDrive) status = "Starts in Drive";
         else if (!playing && now.autoStartOn) status = "Starts with the car";
         box(c, 400, 58, 18, 18, 9, playing ? ACCENT : FADED);
@@ -394,7 +397,7 @@ final class MenuView extends TouchPanel {
         chevron(c, 108, 225, 26, -1, TEXT);
         button(c, 760, 150, 120, 150, 18, GLASS, STEP, 1);
         chevron(c, 820, 225, 26, 1, TEXT);
-        text(c, engineName(), 464, profiled() ? 206 : 225, 104, TEXT, Paint.Align.CENTER, true, 550);
+        text(c, now.silentProfile ? "None" : engineName(), 464, profiled() ? 206 : 225, 104, TEXT, Paint.Align.CENTER, true, 550);
         if (profiled()) text(c, profileName(), 464, 280, 34, profileColor(), Paint.Align.CENTER, false, 550);
 
         button(c, 48, 330, 404, 130, 18, playing ? GLASS : ACCENT, PLAYING, 0);
@@ -446,7 +449,7 @@ final class MenuView extends TouchPanel {
             int[] group = ENGINE_GROUPS[g];
             float w = (1326 - 12 * (group.length - 1)) / (float) group.length;
             for (int i = 0; i < group.length; i++) {
-                boolean on = group[i] == now.engineLayout;
+                boolean on = !now.silentProfile && group[i] == now.engineLayout;
                 float x = 562 + i * (w + 12);
                 key(c, x, y + 42, w, 132, 16, on, ACCENT, PICK, group[i]);
                 cylinders(c, group[i], x + w / 2, y + 86, on ? DARK : ACCENT);
@@ -527,19 +530,23 @@ final class MenuView extends TouchPanel {
             level(c, 2, "Blow-off volume", SOUND, Math.round(t.bovVolume * 100f / EngineConfig.MAX_BOV_VOLUME),
                     turbo, BLOWOFF_LEVEL);
         }
-        String[] names = {"Start with the car", "Start in Drive", "Open dials first", "Start and stop sounds",
-                "Other apps can control sound"};
-        String[] notes = {"When the car turns on", "When you select Drive", "Skip this menu when the app opens",
-                "Starter motor and shutdown", ""};
-        int[] icons = {KEY, DRIVE, DIALS, ENGINE, LINK};
+        String[] names = {"Start with the car", "Start in Drive", "Stop in Park", "Open dials first",
+                "Start and stop sounds", "Other apps can control sound"};
+        String[] notes = {"When the car turns on", "Stops automatically in Park",
+                now.autoStartDrive ? "Included with Start in Drive" : "Stop when you return to Park",
+                "Skip this menu when the app opens", "Starter motor and shutdown", ""};
+        int[] icons = {KEY, DRIVE, STOP, DIALS, ENGINE, LINK};
         for (int i = 0; i < names.length; i++) {
-            float y = 144 + i * 111;
-            key(c, 948, y, 940, 98, 18, false, ACCENT, OPTION, i);
+            float y = 138 + i * 93;
+            boolean included = i == STOP_PARK && now.autoStartDrive;
+            if (included) box(c, 948, y, 940, 88, 18, PANEL);
+            else key(c, 948, y, 940, 88, 18, false, ACCENT, OPTION, i);
+            y -= 5;
             icon(c, icons[i], 976, y + 23, 52, ACCENT, 3);
             boolean note = !notes[i].isEmpty();
             text(c, names[i], 1054, y + (note ? 34 : 49), 36, TEXT, Paint.Align.LEFT, true, 650);
             if (note) text(c, notes[i], 1054, y + 73, 27, SOFT, Paint.Align.LEFT, false, 650);
-            boolean on = host.option(i);
+            boolean on = included || host.option(i);
             box(c, 1736, y + 16, 124, 66, 33, on ? ACCENT : 0xff0d1116);
             shaded(c, on ? 1799 : 1741, y + 21, 56, 56, 28, 0xffffffff, 0xffdfe5e9, 0xffb9c3cb);
         }

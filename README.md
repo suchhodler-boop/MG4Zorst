@@ -25,7 +25,8 @@ the engine tells you which drive profile you're editing.
 | Engine | Pick an engine and tap **Tune** for cam, idle, overrun and maximum RPM. |
 | Turbo | Choose no boost, a turbo or a supercharger, and adjust the sound. |
 | Gearbox | Set transmission sound, gears, shift style and launch audio. |
-| Drive profiles | Choose settings and a dashboard for Eco, Normal and Sports. |
+| Drive profiles | Choose settings and a dashboard for Eco, Normal and Sports. Select **Engine > None** to silence a mode without stopping playback. |
+| Stop in Park | In **Sound & startup**, enable **Stop in Park** and leave both auto-start switches off for manual starts. Press Start even while parked. Returning to P stops sound until you press Start again. |
 | Sound & startup | Adjust engine, turbo and blow-off volumes and automatic startup. |
 | More | Open Test drive, Diagnostics or Updates. |
 

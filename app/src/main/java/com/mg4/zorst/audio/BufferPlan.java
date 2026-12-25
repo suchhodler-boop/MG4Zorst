@@ -15,9 +15,14 @@ public final class BufferPlan {
     private int target, quiet, hold, dropouts;
 
     public BufferPlan(int minimumFrames, boolean cold) {
+        this(minimumFrames, cold, false);
+    }
+
+    public BufferPlan(int minimumFrames, boolean cold, boolean slowWarmup) {
         normal = Math.max(minimumFrames, NORMAL * BLOCK);
         capacity = Math.max(normal, LONGEST * BLOCK);
         target = Math.max(normal, (cold ? COLD : WARM) * BLOCK);
+        if (cold && slowWarmup) target = capacity;
         hold = cold ? 40 : 16;
     }
 

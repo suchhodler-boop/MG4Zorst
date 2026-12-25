@@ -70,12 +70,16 @@ final class DriveProfilesView extends TouchPanel {
 
     private static boolean on() { return EngineConfig.snapshot().profileIndex >= 0; }
 
+    static String[] engines() {
+        String[] names = new String[EngineConfig.ENGINE_COUNT + 1];
+        names[0] = "None";
+        for (int i = 1; i < names.length; i++) names[i] = EngineConfig.engineName(i - 1);
+        return names;
+    }
+
     private static String[] options(int field) {
         switch (field) {
-            case ENGINE:
-                String[] engines = new String[EngineConfig.ENGINE_COUNT];
-                for (int i = 0; i < engines.length; i++) engines[i] = EngineConfig.engineName(i);
-                return engines;
+            case ENGINE: return engines();
             case INDUCTION: return MainActivity.INDUCTION;
             case OVERRUN: return MainActivity.OVERRUN;
             case GEARBOX: return MainActivity.GEAR_NAMES;
@@ -92,7 +96,7 @@ final class DriveProfilesView extends TouchPanel {
 
     private static int selected(EngineConfig.DriveProfile p, int field) {
         switch (field) {
-            case ENGINE: return p.engine;
+            case ENGINE: return p.silent ? 0 : p.engine + 1;
             case INDUCTION: return p.inductionMode == EngineConfig.NONE ? 0
                     : p.inductionMode == EngineConfig.TURBO ? 1 + p.blowoffStyle : 5 + p.blowerStyle;
             case OVERRUN: return p.overrunStyle;
@@ -104,6 +108,9 @@ final class DriveProfilesView extends TouchPanel {
     }
 
     static void changeEngine(EngineConfig.DriveProfile p, int profile, int engine) {
+        // None is a profile mute, never an engine ID or a volume edit.
+        p.silent = engine == -1;
+        if (p.silent) return;
         if (!unused(p, INDUCTION) && !locked(p, INDUCTION)) keptInduction[profile] = p.inductionMode;
         if (!unused(p, OVERRUN)) keptOverrun[profile] = p.overrunStyle;
         p.engine = engine;
@@ -114,7 +121,7 @@ final class DriveProfilesView extends TouchPanel {
     private void choose(int field, int choice) {
         EngineConfig.DriveProfile p = EngineConfig.profile(at);
         switch (field) {
-            case ENGINE: changeEngine(p, at, choice); break;
+            case ENGINE: changeEngine(p, at, choice - 1); break;
             case INDUCTION:
                 if (choice == 0) p.inductionMode = EngineConfig.NONE;
                 else if (choice < 5) { p.inductionMode = EngineConfig.TURBO; p.blowoffStyle = choice - 1; }
@@ -132,19 +139,21 @@ final class DriveProfilesView extends TouchPanel {
     }
 
     private static boolean unused(EngineConfig.DriveProfile p, int field) {
-        return field == INDUCTION && !EngineConfig.supportsTurbo(p.engine)
+        return p.silent && (field == INDUCTION || field == OVERRUN || field == VOLUME)
+                || field == INDUCTION && !EngineConfig.supportsTurbo(p.engine)
                 || field == OVERRUN && !EngineConfig.supportsOverrun(p.engine)
                 || (field == TRANSMISSION || field == SHIFT) && p.gears == 0;
     }
 
     private static String value(EngineConfig.DriveProfile p, int field) {
-        if (field == VOLUME) return Math.round(p.volume / 5f) + "%";
+        if (field == VOLUME) return p.silent ? "Muted" : Math.round(p.volume / 5f) + "%";
         if (unused(p, field)) return field == INDUCTION ? "None" : field == OVERRUN ? "Off" : "Not used";
         String name = options(field)[selected(p, field)];
         return name.substring(name.lastIndexOf('/') + 1).trim();
     }
 
     private static String induction(EngineConfig.DriveProfile p) {
+        if (p.silent) return "No sound";
         if (unused(p, INDUCTION) || p.inductionMode == EngineConfig.NONE) return "No turbo";
         return p.inductionMode == EngineConfig.TURBO ? "Turbo" : "Supercharger";
     }

@@ -72,6 +72,7 @@ public final class ZorstService extends Service {
     private boolean mScreenOff = false;
     private boolean mStopping;
     private int mStopServiceId;
+    private int mLastStartId;
     private final Runnable mFinishStop = () -> {
         mStopping = false;
         mPlayer.stop();
@@ -112,6 +113,7 @@ public final class ZorstService extends Service {
             if (shouldMonitor && !mManualMode) {
                 mSignalProvider.read(ZorstService.this);
                 applyAutoStart(config);
+                if (mStopServiceId != 0 || (!config.autoStartOn && !config.autoStartDrive && !mPlayer.isRunning())) return;
             }
             ControlReceiver.publish(ZorstService.this, config, false);
             logVerboseSnapshot(config);
@@ -152,6 +154,7 @@ public final class ZorstService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        mLastStartId = startId;
         // A sticky restart must wait for live gear data, not start audio in Park.
         EngineConfig.Snapshot config = EngineConfig.snapshot();
         boolean automatic = config.autoStartDrive || config.autoStartOn;
@@ -279,7 +282,23 @@ public final class ZorstService extends Service {
         if (mManualMode) return;
         DriveSignal signal = SignalState.getSignal();
         if (!localOverride && !ControlReceiver.enabled(this)) override.clear();
-        if (override.suppress(config.autoStartDrive, signal.ready, signal.gear)) return;
+        if (override.returnedToPark(config.stopInPark && !config.autoStartDrive
+                && mPlayer.isRunning() && !mStopping, signal.gear)) {
+            DiagnosticLogger.log("autostart", "stop on return to Park");
+            localOverride = true;
+            override.stop(true); // Suppress Start with the car until the next ready cycle.
+            if (config.startSounds) fadeStop(config.autoStartOn ? 0 : mLastStartId);
+            else {
+                mPlayer.stop();
+                if (!config.autoStartOn) {
+                    stopForeground(true);
+                    stopSelfResult(mLastStartId);
+                }
+            }
+            notifyPlayback();
+            return;
+        }
+        if (mStopServiceId != 0 || override.suppress(config.autoStartDrive, signal.ready, signal.gear)) return;
         if (mStopping && (!config.autoStartDrive || (signal.gear >= 2 && signal.gear <= 4))) cancelFade();
         if (config.autoStartDrive) {
             boolean inDriveOrReverse = signal.gear == 4 || signal.gear == 3 || signal.gear == 2;

@@ -59,7 +59,7 @@ import java.util.Locale;
 public final class MainActivity extends Activity {
     private static final int REQUEST_WRITE_STORAGE_FOR_UPDATE = 41;
     private static final int REQUEST_WRITE_STORAGE_FOR_LOG = 42;
-    private static final String FALLBACK_VERSION = "0.2.27";
+    private static final String FALLBACK_VERSION = "0.2.28-test";
     private static final java.util.concurrent.atomic.AtomicBoolean updating = new java.util.concurrent.atomic.AtomicBoolean();
     private static final String RELEASES_LATEST_URL = "https://api.github.com/repos/suchhodler-boop/MG4Zorst/releases/latest";
     private static final int BG = Color.rgb(10, 12, 15);
@@ -254,6 +254,7 @@ public final class MainActivity extends Activity {
                 switch (option) {
                     case MenuView.START_ON: return config.autoStartOn;
                     case MenuView.START_DRIVE: return config.autoStartDrive;
+                    case MenuView.STOP_PARK: return config.stopInPark;
                     case MenuView.DIALS_FIRST:
                         return getSharedPreferences("dashboard", MODE_PRIVATE).getBoolean("openOnLaunch", false);
                     case MenuView.START_SOUNDS: return config.startSounds;
@@ -265,6 +266,7 @@ public final class MainActivity extends Activity {
                 switch (option) {
                     case MenuView.START_ON: EngineConfig.setAutoStart(on, config.autoStartDrive); break;
                     case MenuView.START_DRIVE: EngineConfig.setAutoStart(config.autoStartOn, on); break;
+                    case MenuView.STOP_PARK: EngineConfig.setStopInPark(on); break;
                     case MenuView.DIALS_FIRST:
                         getSharedPreferences("dashboard", MODE_PRIVATE).edit().putBoolean("openOnLaunch", on).apply();
                         return;
@@ -272,7 +274,7 @@ public final class MainActivity extends Activity {
                     default: ControlReceiver.setEnabled(MainActivity.this, on); return;
                 }
                 EngineConfig.save(MainActivity.this);
-                if (option != MenuView.START_SOUNDS) startServiceAction(ZorstService.ACTION_MONITOR, false);
+                if (option == MenuView.START_ON || option == MenuView.START_DRIVE) startServiceAction(ZorstService.ACTION_MONITOR, false);
             }
             public void open(int action) {
                 switch (action) {
@@ -801,13 +803,12 @@ public final class MainActivity extends Activity {
     private void profileFields(LinearLayout col, int index, boolean enabled) {
         col.removeAllViews();
         EngineConfig.DriveProfile p = EngineConfig.profile(index);
-        String[] engines = new String[EngineConfig.ENGINE_COUNT];
-        for (int i=0; i<engines.length; i++) engines[i] = EngineConfig.engineName(i);
+        String[] engines = DriveProfilesView.engines();
         int induction = p.inductionMode == EngineConfig.NONE ? 0 :
                 p.inductionMode == EngineConfig.TURBO ? 1 + p.blowoffStyle : 5 + p.blowerStyle;
         String[] labels = {"Engine","Induction","Gearbox","Overrun","Dashboard","Transmission","Shift style"};
         String[][] options = {engines, INDUCTION, GEAR_NAMES, OVERRUN, DASHES, TRANSMISSIONS, SHIFT_STYLES};
-        int[] selected = {p.engine, induction, p.gears == 0 ? 0 : p.gears-3, p.overrunStyle, dashIndex(p.dashboard), transmissionIndex(p.transmission), p.shift};
+        int[] selected = {p.silent ? 0 : p.engine + 1, induction, p.gears == 0 ? 0 : p.gears-3, p.overrunStyle, dashIndex(p.dashboard), transmissionIndex(p.transmission), p.shift};
         for (int i=0; i<labels.length; i++) {
             int field = i;
             LinearLayout row = new LinearLayout(this);
@@ -817,7 +818,8 @@ public final class MainActivity extends Activity {
             value.setTextSize(17);
             value.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             value.setPadding(16,0,12,0);
-            if (!enabled || (i>=5 && p.gears==0) || (i==1 && !EngineConfig.supportsTurbo(p.engine)) || (i==3 && !EngineConfig.supportsOverrun(p.engine))) {
+            if (!enabled || (i>=5 && p.gears==0) || (i==1 && (p.silent || !EngineConfig.supportsTurbo(p.engine)))
+                    || (i==3 && (p.silent || !EngineConfig.supportsOverrun(p.engine)))) {
                 value.setEnabled(false);
                 value.setAlpha(.55f);
             } else {
@@ -840,7 +842,7 @@ public final class MainActivity extends Activity {
                         Button b = optionButton(names[n], choice == selected[field]);
                         b.setOnClickListener(view -> {
                             switch (field) {
-                                case 0: p.engine=choice; break;
+                                case 0: DriveProfilesView.changeEngine(p, index, choice - 1); break;
                                 case 1:
                                     if (choice==0) p.inductionMode=EngineConfig.NONE;
                                     else if (choice<5) { p.inductionMode=EngineConfig.TURBO; p.blowoffStyle=choice-1; }
@@ -875,7 +877,7 @@ public final class MainActivity extends Activity {
         level.addView(amount);
         col.addView(level,new LinearLayout.LayoutParams(-1,48));
         SeekBar volume = new SeekBar(this);
-        volume.setEnabled(enabled);
+        volume.setEnabled(enabled && !p.silent);
         volume.setProgress(Math.round(p.volume/5f));
         android.content.res.ColorStateList tint = android.content.res.ColorStateList.valueOf(enabled ? PROFILE_COLORS[index] : MUTED);
         volume.setThumbTintList(tint);

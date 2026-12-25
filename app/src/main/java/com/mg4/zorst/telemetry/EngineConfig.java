@@ -234,6 +234,7 @@ public final class EngineConfig {
     private static int carProfile = -1, previewProfile = 1;
 
     public static final class DriveProfile {
+        public boolean silent;
         public int transmission = -1;
         public int engine, inductionMode, blowoffStyle, blowerStyle, gears, overrunStyle, dashboard, volume, shift;
         private DriveProfile(int i) {
@@ -247,6 +248,7 @@ public final class EngineConfig {
         }
 
         private DriveProfile(DriveProfile p) {
+            silent=p.silent;
             engine=p.engine; inductionMode=p.inductionMode; blowoffStyle=p.blowoffStyle;
             blowerStyle=p.blowerStyle; gears=p.gears; overrunStyle=p.overrunStyle;
             transmission=p.transmission;
@@ -268,6 +270,7 @@ public final class EngineConfig {
         }
 
         private void load(SharedPreferences p, String k) {
+            silent=p.getBoolean(k+"silent",false);
             engine=p.getInt(k+"engine",engine);
             inductionMode=p.getInt(k+"induction",inductionMode);
             blowoffStyle=p.getInt(k+"blowoff",blowoffStyle);
@@ -282,6 +285,7 @@ public final class EngineConfig {
         }
 
         private void save(SharedPreferences.Editor e, String k) {
+            e.putBoolean(k+"silent",silent);
             e.putInt(k+"transmission",transmission);
             e.putInt(k+"engine",engine).putInt(k+"induction",inductionMode)
                     .putInt(k+"blowoff",blowoffStyle).putInt(k+"blower",blowerStyle)
@@ -357,6 +361,7 @@ public final class EngineConfig {
     private static final float[][] sShiftSpeeds = new float[7][6];
     private static boolean sAutoStartOn = false;
     private static boolean sAutoStartDrive = false;
+    private static boolean sStopInPark;
     private static boolean sStartSounds;
     private static final float[] sEngineVolume = new float[ENGINE_COUNT];
     public static volatile boolean launchAudio = true;
@@ -437,6 +442,7 @@ public final class EngineConfig {
             sEarlyShiftRangePercent = clampPercent(p.getInt("early_shift_range_percent", 70), 35, 100);
             sAutoStartOn = p.getBoolean("auto_start_on", false);
             sAutoStartDrive = p.getBoolean("auto_start_drive", false);
+            sStopInPark = p.getBoolean("stop_in_park", false);
             sStartSounds = p.getBoolean("start_stop_sounds", false);
             float legacyVolume = Math.max(0, Math.min(5,
                     p.getFloat("synth_volume", p.getFloat("car_volume", 0.65f) == 0 ? 0 : 2f)));
@@ -516,6 +522,7 @@ public final class EngineConfig {
             e.putInt("early_shift_range_percent", sEarlyShiftRangePercent);
             e.putBoolean("auto_start_on", sAutoStartOn);
             e.putBoolean("auto_start_drive", sAutoStartDrive);
+            e.putBoolean("stop_in_park", sStopInPark);
             e.putBoolean("start_stop_sounds", sStartSounds);
             float currentVolume = sEngineVolume[clampEngineLayout(sEngineLayout)];
             e.putFloat("car_volume", currentVolume);
@@ -585,6 +592,7 @@ public final class EngineConfig {
     public static void setEngineLayout(int engineLayout) {
         synchronized (LOCK) {
             if (profilesEnabled) {
+                selected().silent = false;
                 selected().engine = clampEngineLayout(engineLayout);
                 selected().validate();
             } else sEngineLayout = clampEngineLayout(engineLayout);
@@ -742,6 +750,10 @@ public final class EngineConfig {
         synchronized (LOCK) { sStartSounds = enabled; }
     }
 
+    public static void setStopInPark(boolean enabled) {
+        synchronized (LOCK) { sStopInPark = enabled; }
+    }
+
     public static void setAutoStart(boolean autoStartOn, boolean autoStartDrive) {
         synchronized (LOCK) {
             sAutoStartOn = autoStartOn;
@@ -800,7 +812,7 @@ public final class EngineConfig {
         public final int earlyShiftRangePercent;
         public final float[] shiftSpeeds;
         public final boolean autoStartOn;
-        public final boolean autoStartDrive;
+        public final boolean autoStartDrive, stopInPark, silentProfile;
         public final boolean startSounds;
         public final float carVolume;
         public final boolean loggingEnabled;
@@ -814,6 +826,8 @@ public final class EngineConfig {
                  float carVolume, boolean loggingEnabled, boolean verboseLogging) {
             this.engineLayout = engineLayout;
             DriveProfile p = selected();
+            silentProfile = p != null && p.silent;
+            stopInPark = sStopInPark;
             profileIndex = profileIndex();
             hasCarMode = carProfile >= 0;
             dashboardStyle = p == null ? -1 : p.dashboard;
