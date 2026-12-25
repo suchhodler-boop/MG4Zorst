@@ -10,8 +10,8 @@ android {
         applicationId "com.mg4.zorst"
         minSdk 28
         targetSdk 28
-        versionCode 138
-        versionName "0.2.28-test"
+        versionCode 139
+        versionName "0.2.28"
     }
 
     buildTypes {
