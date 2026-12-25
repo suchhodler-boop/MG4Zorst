@@ -21,6 +21,11 @@ public final class EnginePowertrain {
 
     public synchronized void setGearCount(int gears) { engine.setGearCount(gears); }
 
+    public synchronized void setCoastEnabled(boolean enabled) {
+        engine.coastEnabled = enabled;
+        if (!enabled) engine.resetCoast();
+    }
+
     public synchronized void setTransmission(int type, double aggression, double match) {
         engine.transmission = type;
         engine.aggression = aggression;
@@ -40,6 +45,7 @@ public final class EnginePowertrain {
         if (maximum != maxRpm) { maximum = maxRpm; scale = RpmScale.forMax(maxRpm); }
         dt = Math.max(0, Math.min(0.1, dt));
         if (noGearbox) {
+            engine.resetCoast();
             tickDirect(dt, speed, pedal, ready, neutral);
             return;
         }
@@ -118,6 +124,8 @@ public final class EnginePowertrain {
     }
 
     public synchronized void copyTo(EngineRenderer.State state) {
+        state.geared = !directDrive && !wasNeutral;
+        state.upshiftSeconds = state.geared ? engine.upshiftDuration() : 0;
         if (directDrive) {
             state.rpm = directRpm;
             state.load = directLoad;

@@ -27,6 +27,34 @@ final class EngineSynth {
     private double extraLope;
     private EngineProfile active;
     private double boost;
+    private boolean geared;
+    private double rotor, previousPedal, shiftDecay;
+    private static final double BLOCK_SECONDS = BLOCK / 44100.0;
+
+    void gearedTurbo(boolean enabled, int transmission, double upshiftSeconds) {
+        boolean active = enabled && (chargerMode == CHARGER_TURBO || chargerMode == CHARGER_TURBO_FLUTTER);
+        if (active != geared) rotor = boost;
+        geared = active;
+        shiftDecay = 1;
+        if (active && upshiftSeconds > 0) {
+            // Retention is per shift, independent of shift aggression and block duration.
+            double retain = transmission == 1 ? .95 : transmission == 2 ? .90 : transmission == 3 ? .65 : .80;
+            shiftDecay = Math.pow(retain, BLOCK_SECONDS / upshiftSeconds);
+        }
+    }
+
+    private double gearedBoost(double pedal, boolean firing, boolean released) {
+        if (shiftDecay < 1 && pedal > .1 && firing) {
+            rotor *= shiftDecay;
+        } else {
+            double speed = clamp((sim.rpm() - 1500) / 2800, 0, 1);
+            double target = firing ? peak * Math.pow(pedal, 1.35) * Math.pow(speed, 1.15) : 0;
+            double tau = target > rotor ? .49 : pedal > .1 ? .62 : .26;
+            rotor += (target - rotor) * (1 - Math.exp(-BLOCK_SECONDS / tau));
+        }
+        if (released) rotor *= .5;
+        return boost + (rotor - boost) * (BLOCK_SECONDS / .022);
+    }
 
     /** Current manifold boost 0..1 (1.0 = full / 1 bar on the cluster). */
     double boost() {
@@ -57,7 +85,7 @@ final class EngineSynth {
 
     void induction(int mode, int release, int style, double pulley, double peakBar) {
         if (mode != chargerMode) {
-            boost = bovEnv = flutterTime = 0;
+            rotor = boost = bovEnv = flutterTime = 0;
             chargerMode = mode;
         }
         turboFlutter.select(mode == CHARGER_TURBO_FLUTTER ? release : 0);
@@ -273,7 +301,10 @@ final class EngineSynth {
         double d16 = (d15 - this.lastBlockLoad) / 0.00580498855561018d;
         this.lastBlockLoad = d15;
         if (z4) {
-            double dClamp3 = z2 ? clamp(Math.pow(this.load, 1.6d) * Math.pow(clamp((this.sim.rpm() - 2000.0d) / 2500.0d, 0.0d, 1.0d), 1.5d), 0.0d, 1.0d) : 0.0d;
+            // A shift unloads the drivetrain, but only a pedal lift should vent the turbo.
+            if (geared) d16 = (dPedal - previousPedal) / BLOCK_SECONDS;
+            previousPedal = dPedal;
+            double dClamp3 = !geared && z2 ? clamp(Math.pow(this.load, 1.6d) * Math.pow(clamp((this.sim.rpm() - 2000.0d) / 2500.0d, 0.0d, 1.0d), 1.5d), 0.0d, 1.0d) : 0.0d;
             dClamp3 *= peak;
             double d17 = this.boost;
             if (i5 == CHARGER_TURBO_FLUTTER) {
@@ -291,7 +322,9 @@ final class EngineSynth {
                 this.boost = d17 * 0.5d;
             }
             double d18 = this.boost;
-            double dMin3 = d18 + ((dClamp3 - d18) * Math.min(1.0d, 0.00580498855561018d / (dClamp3 > d18 ? 0.7d : 0.35d)));
+            // A momentary limiter cut is not a pedal lift; the rotor keeps spinning.
+            double dMin3 = geared ? gearedBoost(dPedal, zFiring, d18 < d17)
+                    : d18 + ((dClamp3 - d18) * Math.min(1.0d, BLOCK_SECONDS / (dClamp3 > d18 ? 0.7d : 0.35d)));
             this.boost = dMin3;
             this.whoosh.bandpass((dMin3 * 2600.0d) + 900.0d, 1.2d, 44100.0d);
         } else {

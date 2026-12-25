@@ -95,6 +95,7 @@ public final class ZorstSynthEngine {
                 : style == EngineConfig.SHIFT_STYLE_LIMITER ? 2 : 0;
         boolean noGearbox = !EngineConfig.hasGearbox(config.gearMode);
         powertrain.setGearCount(config.gearMode);
+        powertrain.setCoastEnabled(config.overrunStyle > 0);
         powertrain.setTransmission(config.transmission, config.shiftAggression / 100., config.revMatching / 100.);
         powertrain.tick(dt, now, signal.speedKmh, signal.throttle01, signal.ready, neutral,
                 sourceMode, config.maxRpm, noGearbox);

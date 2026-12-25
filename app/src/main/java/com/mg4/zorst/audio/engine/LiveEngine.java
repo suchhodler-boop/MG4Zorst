@@ -19,6 +19,7 @@ final class LiveEngine implements SoundSource {
     void setGearCount(int count) {
         double[] next = count == 4 ? FOUR : count == 5 ? FIVE : RATIOS;
         if (next == ratios) return;
+        resetCoast();
         ratios = next;
         gear = Math.min(gear, ratios.length);
         shifting = false;
@@ -58,6 +59,16 @@ final class LiveEngine implements SoundSource {
     int transmission;
     double aggression = .5, match;
     private double duration = SHIFT_TIME, entryRpm;
+    boolean coastEnabled;
+    private boolean liftArmed, coastShifted;
+    private double coastTime = -1, liftSpeed;
+
+    double upshiftDuration() { return shifting && !down ? duration : 0; }
+
+    void resetCoast() {
+        coastTime = -1;
+        liftArmed = false;
+    }
     private boolean down;
     volatile boolean shifting;
     volatile double speed;
@@ -97,6 +108,7 @@ final class LiveEngine implements SoundSource {
     }
 
     synchronized void disconnect() {
+        resetCoast();
         this.active = false;
         this.limiter = false;
         this.regen = false;
@@ -267,7 +279,45 @@ final class LiveEngine implements SoundSource {
             d2 = ((1.0d - this.pedal) * 0.2d) + 0.05d;
         }
         follow(dMax2, d2, d, (this.lockup || this.shifting) ? false : true);
-        shiftLogic(d7, d8);
+        if (!holdOnLift(d, d7, d8)) shiftLogic(d7, d8);
+    }
+
+    // A closed pedal is not a request for a taller gear during engine braking.
+    private boolean holdOnLift(double dt, double wheelRpm, double coupledRpm) {
+        if (!coastEnabled || neutral || shiftMode == SHIFT_LIMITER || speed < 3 || coupledRpm < 1350) {
+            resetCoast();
+            return false;
+        }
+        if (extThrottle > .035) {
+            coastTime = -1;
+            if (extThrottle > .12) liftArmed = true;
+            return false;
+        }
+        if (liftArmed && extThrottle >= 0 && extThrottle <= .015) {
+            liftArmed = false;
+            coastTime = 0;
+            liftSpeed = speed;
+            coastShifted = false;
+        }
+        if (coastTime < 0 || extThrottle < 0 || coupledRpm >= CUT_ON) {
+            resetCoast();
+            return false;
+        }
+        coastTime += dt;
+        if (coastTime > (shiftMode == SHIFT_LOW ? 1.2 : 6.0)) {
+            resetCoast();
+            return false;
+        }
+        if (shiftMode == SHIFT_SPORT && !coastShifted && !shifting && gear > 1
+                && sinceShift > MIN_SHIFT_INTERVAL && coastTime >= 1.0
+                && speed <= liftSpeed * .63 && extAccel < 0) {
+            double landing = ratios[gear - 2] * wheelRpm * FINAL_DRIVE;
+            if (landing < CUT_OFF - 750) {
+                beginShift(gear - 1);
+                coastShifted = true;
+            }
+        }
+        return true;
     }
 
     private void follow(double d, double d2, double d3, boolean z) {

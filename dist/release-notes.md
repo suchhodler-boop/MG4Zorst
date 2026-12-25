@@ -1,8 +1,8 @@
-## What's new in 0.2.28
+## What's new in 0.2.29
 
-- **Stop in Park:** In Sound & startup, turn on Stop in Park and leave both auto-start options off. Start sound manually and it stops when you return to Park.
-- **Silent drive profiles:** Choose Engine > None in a drive profile. For example, keep Eco silent and switch to Sports to hear the engine without pressing Start again.
-- **Cold-start audio:** Added extra buffering on slow starts and changed underrun recovery to reduce stuttering while the head unit boots.
+- Turbo boost now carries through upshifts on supported engines. Classic, Modern, Race and DSG each retain a different amount of boost.
+- The standard blow-off valve responds to pedal lift instead of venting on every upshift.
+- With Overrun enabled, Early holds the gear briefly on full lift, Normal holds it longer, and Sport can rev-match a downshift as the car slows.
 
 ## Installation
 

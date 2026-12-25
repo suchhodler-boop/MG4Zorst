@@ -17,6 +17,8 @@ public final class EngineRenderer implements SoundSource {
         public double peakBar = 1, pulleyRatio = 2.36;
         public boolean ready = true, overrun, limiter, lumpyCam, lumpyIdle;
         public int transmission;
+        public boolean geared;
+        public double upshiftSeconds;
         public double aggression = .5, gearWhine, shaftRpm, roadSpeed, regen;
         public int gear = 1;
         public long shiftEvent;
@@ -84,6 +86,7 @@ public final class EngineRenderer implements SoundSource {
                     synth.induction(state.charger, state.blowoffStyle, state.blowerStyle,
                             state.pulleyRatio, state.peakBar);
                     synth.chargerVolume = bounded(state.chargerVolume, 0, 3);
+                    synth.gearedTurbo(state.geared && state.ready, state.transmission, state.upshiftSeconds);
                     synth.setMuted(!state.ready);
                     synth.camAmount = state.lumpyCam ? 1 : 0;
                     synth.idleAmount = state.lumpyIdle ? 1 : 0;

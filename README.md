@@ -5,7 +5,7 @@ The sound follows your accelerator input, road speed, engine load and regenerati
 braking. Choose from 18 engines and three dashboard layouts, including dark
 and white versions of the Classic dials.
 
-[Download the latest release: v0.2.28](https://github.com/suchhodler-boop/MG4Zorst/releases/latest) | [Release history](https://github.com/suchhodler-boop/MG4Zorst/releases)
+[Download the latest release: v0.2.29](https://github.com/suchhodler-boop/MG4Zorst/releases/latest) | [Release history](https://github.com/suchhodler-boop/MG4Zorst/releases)
 
 **Updating from v0.2.13?** Use **Save APK** and open the file in Downloads,
 or use MG4 Install. Do not use **Update now**.
@@ -112,6 +112,15 @@ Per-engine lumpy cam, lumpy idle and maximum RPM are retained. Engine volume
 defaults to 40%; cabin mix is fixed at 100%. Choose Classic, Modern, DSG or Race for the transmission sound. Shift styles include Early,
 Normal, Sport and Limiter, with an option to follow the car drive mode.
 
+With a turbo and a stepped gearbox, boost carries through upshifts. Classic
+loses the most pressure and DSG retains the most. Lift the pedal to hear
+the selected blow-off or flutter sound.
+
+With overrun enabled, a full lift changes how the gearbox coasts. Early holds
+briefly before resuming normal shifts. Normal holds the gear for engine braking.
+Sport can also downshift as speed falls, with a blip based on Rev matching.
+Continuous and Hold to limiter keep their existing shift behaviour.
+
 With Drive Profiles on, changes on the settings pages save to the active profile,
 which is named at the top of the page.
 
@@ -137,7 +146,7 @@ Use the Android SDK with platform 28 and a compatible JDK:
 .\tools\sign_release.ps1
 ```
 
-Output: `app/build/outputs/apk/release/MG4Zorst-0.2.28-platform-signed.apk`.
+Output: `app/build/outputs/apk/release/MG4Zorst-0.2.29-platform-signed.apk`.
 The release uses the existing platform key and v1 signing for the MG head unit.
 The APK does not package engine WAV/RAW banks or a native engine-sim core.
 
